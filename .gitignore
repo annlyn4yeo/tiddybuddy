@@ -1,0 +1,39 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Generated test fixtures (npm run make-fixtures). Never commit.
+test-playground/
+
+# Local databases, in case one ends up in the repo while debugging
+*.db
+*.db-shm
+*.db-wal
+
+# Env files
+.env
+.env.*
+
+# Project notes (CLAUDE.md, PLAN.md, STATUS.md, FEATURES.md, ...) stay local, never committed.
+*.md

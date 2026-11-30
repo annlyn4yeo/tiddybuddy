@@ -430,25 +430,25 @@ mod tests {
     fn dev_playground_is_exempt_from_repo_ancestor_check_only() {
         // The playground sits inside the repo, which has .git and node_modules.
         let fs = FakeFs::with(&[
-            r"C:\dev\tidybuddy\.git",
-            r"C:\dev\tidybuddy\node_modules",
-            r"C:\dev\tidybuddy\test-playground\fake-project\.git",
+            r"C:\dev\some-repo\.git",
+            r"C:\dev\some-repo\node_modules",
+            r"C:\dev\some-repo\test-playground\fake-project\.git",
         ]);
         let policy = SafetyPolicy {
             extra_system_dirs: Vec::new(),
-            dev_playground: NormPath::new(Path::new(r"C:\dev\tidybuddy\test-playground")),
+            dev_playground: NormPath::new(Path::new(r"C:\dev\some-repo\test-playground")),
         };
         let check = |p: &str| policy.check(Path::new(p), &fs);
 
-        assert_eq!(check(r"C:\dev\tidybuddy\test-playground"), Ok(()));
-        assert_eq!(check(r"C:\dev\tidybuddy\test-playground\Downloads"), Ok(()));
+        assert_eq!(check(r"C:\dev\some-repo\test-playground"), Ok(()));
+        assert_eq!(check(r"C:\dev\some-repo\test-playground\Downloads"), Ok(()));
         // A code project *inside* the playground is still blocked...
         assert!(matches!(
-            check(r"C:\dev\tidybuddy\test-playground\fake-project\src"),
+            check(r"C:\dev\some-repo\test-playground\fake-project\src"),
             Err(BlockReason::CodeProject(_))
         ));
         // ...and the rest of the repo is still blocked.
-        assert!(matches!(check(r"C:\dev\tidybuddy\src"), Err(BlockReason::CodeProject(_))));
+        assert!(matches!(check(r"C:\dev\some-repo\src"), Err(BlockReason::CodeProject(_))));
     }
 
     #[test]

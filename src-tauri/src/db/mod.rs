@@ -10,8 +10,8 @@ use rusqlite::Connection;
 use crate::error::AppResult;
 
 /// File name inside the app's local data folder
-/// (`%LOCALAPPDATA%\com.tidybuddy.app\`).
-pub const DB_FILE_NAME: &str = "tidybuddy.db";
+/// (`%LOCALAPPDATA%\com.tiddybuddy.app\`).
+pub const DB_FILE_NAME: &str = "tiddybuddy.db";
 
 /// Shared handle stored in Tauri's state. `rusqlite::Connection` can't be used
 /// from two threads at once, so it sits behind a `Mutex`.

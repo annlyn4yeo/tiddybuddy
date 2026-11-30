@@ -18,10 +18,10 @@ export default function App() {
       <footer className="border-t border-zinc-200 px-6 py-3 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
         {info ? (
           <span className="break-all">
-            TidyBuddy v{info.version} · Undo log: {info.dbPath} ({info.operationCount} operations)
+            tiddybuddy v{info.version} · Undo log: {info.dbPath} ({info.operationCount} operations)
           </span>
         ) : (
-          "TidyBuddy"
+          "tiddybuddy"
         )}
       </footer>
     </div>

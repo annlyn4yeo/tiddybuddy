@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    tidybuddy_lib::run()
+    tiddybuddy_lib::run()
 }

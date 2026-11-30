@@ -33,7 +33,7 @@ export function ScanPage() {
       <div>
         <h1 className="text-2xl font-semibold">Scan a folder</h1>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Read-only: TidyBuddy just counts what's there. Nothing is moved.
+          Read-only: tiddybuddy just counts what's there. Nothing is moved.
         </p>
       </div>
 

@@ -1,4 +1,4 @@
-//! TidyBuddy backend. See CLAUDE.md for the module layout and safety rules.
+//! tiddybuddy backend. See CLAUDE.md for the module layout and safety rules.
 
 mod commands;
 mod core;
@@ -15,7 +15,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // %LOCALAPPDATA%\com.tidybuddy.app\ — per-machine, not synced
+            // %LOCALAPPDATA%\com.tiddybuddy.app\ — per-machine, not synced
             // (file paths in the undo log only make sense on this PC).
             let data_dir = app.path().app_local_data_dir()?;
             let conn = db::open(&data_dir)?;

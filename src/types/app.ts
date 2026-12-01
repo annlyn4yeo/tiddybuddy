@@ -6,7 +6,7 @@ export interface AppInfo {
 }
 
 // Mirrors the JSON shape of `AppError` in src-tauri/src/error.rs.
-export type AppErrorKind = "blocked" | "io" | "db" | "other";
+export type AppErrorKind = "blocked" | "cancelled" | "io" | "db" | "other";
 
 export interface AppError {
   kind: AppErrorKind;

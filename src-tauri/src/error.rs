@@ -16,6 +16,8 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("Database error: {0}")]
     Db(#[from] rusqlite::Error),
+    #[error("Stopped")]
+    Cancelled,
     #[error("{0}")]
     Other(String),
 }
@@ -24,6 +26,7 @@ impl AppError {
     fn kind(&self) -> &'static str {
         match self {
             AppError::Blocked(_) => "blocked",
+            AppError::Cancelled => "cancelled",
             AppError::Io(_) => "io",
             AppError::Db(_) => "db",
             AppError::Other(_) => "other",

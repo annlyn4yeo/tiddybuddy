@@ -5,7 +5,7 @@
 // src-tauri/src/lib.rs (`generate_handler!`). Argument keys are camelCase here;
 // Tauri maps them to the snake_case Rust parameter names.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
 import type { FolderSummary } from "../types/scan";
@@ -16,9 +16,19 @@ export async function pickFolder(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
-/** Read-only scan: counts files and adds up sizes. */
-export function scanFolder(path: string): Promise<FolderSummary> {
-  return invoke<FolderSummary>("scan_folder", { path });
+/**
+ * Read-only scan. `onProgress` gets the number of files scanned so far,
+ * a few times a second. Rejects with kind "cancelled" after `cancelScan()`.
+ */
+export function scanFolder(path: string, onProgress: (filesScanned: number) => void): Promise<FolderSummary> {
+  const channel = new Channel<number>();
+  channel.onmessage = onProgress;
+  return invoke<FolderSummary>("scan_folder", { path, onProgress: channel });
+}
+
+/** Stops the running scan. */
+export function cancelScan(): Promise<void> {
+  return invoke("cancel_scan");
 }
 
 export function getAppInfo(): Promise<AppInfo> {

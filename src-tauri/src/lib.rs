@@ -25,9 +25,11 @@ pub fn run() {
             });
             Ok(())
         })
+        .manage(commands::scan::ScanCancel::default())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::scan::scan_folder,
+            commands::scan::cancel_scan,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

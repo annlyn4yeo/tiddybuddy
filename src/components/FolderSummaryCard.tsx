@@ -18,8 +18,47 @@ export function FolderSummaryCard({ summary }: Props) {
         <Stat label="Subfolders" value={summary.folderCount.toLocaleString()} />
       </dl>
 
+      <Details summary={summary} />
       <Notes summary={summary} />
     </section>
+  );
+}
+
+// Plain on purpose: the visual design comes in the UI phase.
+function Details({ summary }: Props) {
+  const { categories, largestFiles, oldestModifiedMs, newestModifiedMs } = summary;
+  if (categories.length === 0) return null;
+  const date = (ms: number) => new Date(ms).toLocaleDateString();
+
+  return (
+    <div className="mt-5 space-y-4 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800">
+      {oldestModifiedMs !== null && newestModifiedMs !== null && (
+        <p>
+          Dates: {date(oldestModifiedMs)} to {date(newestModifiedMs)}
+        </p>
+      )}
+      <table className="w-full">
+        <tbody>
+          {categories.map((c) => (
+            <tr key={c.category}>
+              <td>{c.category}</td>
+              <td className="text-right tabular-nums">{formatCount(c.fileCount, "file")}</td>
+              <td className="text-right tabular-nums">{formatBytes(c.totalBytes)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div>
+        <p className="font-medium">Largest files</p>
+        <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+          {largestFiles.map((f) => (
+            <li key={f.path} className="break-all">
+              {formatBytes(f.bytes)}: <span className="font-mono text-xs">{f.path}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }
 

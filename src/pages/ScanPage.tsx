@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
-import { pickFolder, scanFolder, toAppError } from "../lib/commands";
+import { cancelScan, pickFolder, scanFolder, toAppError } from "../lib/commands";
 import type { AppError } from "../types/app";
 import type { FolderSummary } from "../types/scan";
 
 type ScanState =
   | { status: "idle" }
-  | { status: "scanning"; path: string }
+  | { status: "scanning"; path: string; filesScanned: number }
   | { status: "done"; summary: FolderSummary }
   | { status: "error"; error: AppError };
 
@@ -17,12 +17,15 @@ export function ScanPage() {
     const path = await pickFolder();
     if (!path) return; // user cancelled the picker
 
-    setState({ status: "scanning", path });
+    setState({ status: "scanning", path, filesScanned: 0 });
     try {
-      const summary = await scanFolder(path);
+      const summary = await scanFolder(path, (filesScanned) =>
+        setState((s) => (s.status === "scanning" ? { ...s, filesScanned } : s)),
+      );
       setState({ status: "done", summary });
     } catch (err) {
-      setState({ status: "error", error: toAppError(err) });
+      const error = toAppError(err);
+      setState(error.kind === "cancelled" ? { status: "idle" } : { status: "error", error });
     }
   }
 
@@ -47,9 +50,14 @@ export function ScanPage() {
       </button>
 
       {state.status === "scanning" && (
-        <p className="truncate text-sm text-zinc-500" aria-live="polite">
-          Scanning {state.path}…
-        </p>
+        <div className="flex items-center gap-3 text-sm text-zinc-500">
+          <p className="min-w-0 flex-1 truncate" aria-live="polite">
+            Scanning {state.path}… {state.filesScanned.toLocaleString()} files so far
+          </p>
+          <button type="button" onClick={cancelScan} className="rounded-lg border border-zinc-300 px-3 py-1 dark:border-zinc-700">
+            Stop
+          </button>
+        </div>
       )}
       {state.status === "done" && <FolderSummaryCard summary={state.summary} />}
       {state.status === "error" && <ErrorBox error={state.error} />}

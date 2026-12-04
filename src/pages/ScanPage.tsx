@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
+import { OrganizePanel } from "../components/OrganizePanel";
 import { cancelScan, pickFolder, scanFolder, toAppError } from "../lib/commands";
 import type { AppError } from "../types/app";
 import type { FolderSummary } from "../types/scan";
@@ -36,7 +37,7 @@ export function ScanPage() {
       <div>
         <h1 className="text-2xl font-semibold">Scan a folder</h1>
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Read-only: tiddybuddy just counts what's there. Nothing is moved.
+          Scanning only counts what's there. Nothing moves unless you preview a plan and press Organize.
         </p>
       </div>
 
@@ -59,7 +60,12 @@ export function ScanPage() {
           </button>
         </div>
       )}
-      {state.status === "done" && <FolderSummaryCard summary={state.summary} />}
+      {state.status === "done" && (
+        <>
+          <FolderSummaryCard summary={state.summary} />
+          <OrganizePanel key={state.summary.path} folder={state.summary.path} />
+        </>
+      )}
       {state.status === "error" && <ErrorBox error={state.error} />}
     </div>
   );

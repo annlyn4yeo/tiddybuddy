@@ -41,6 +41,15 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_operations_run_id ON operations (run_id);
     "#,
+    // 2: folders an "Organize" run created, so undo can remove them again
+    // (only if empty) without touching folders the user already had.
+    r#"
+    CREATE TABLE created_folders (
+        run_id TEXT NOT NULL,
+        path   TEXT NOT NULL
+    );
+    CREATE INDEX idx_created_folders_run_id ON created_folders (run_id);
+    "#,
 ];
 
 /// Open (creating if needed) the database file in `data_dir` and bring its
@@ -50,6 +59,9 @@ pub fn open(data_dir: &Path) -> AppResult<Connection> {
     let mut conn = Connection::open(data_dir.join(DB_FILE_NAME))?;
     // WAL = crash-safe writes that don't block reads.
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    // With WAL, NORMAL still survives an app crash; only a power cut can lose
+    // the last few status updates. Saves a disk flush per logged move.
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
     migrate(&mut conn)?;
     Ok(conn)
 }

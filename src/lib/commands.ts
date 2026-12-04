@@ -8,6 +8,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
+import type { OrganizePlan, RunResult, UndoResult } from "../types/organize";
 import type { FolderSummary } from "../types/scan";
 
 /** Opens the native Windows folder picker. Resolves to `null` if cancelled. */
@@ -29,6 +30,21 @@ export function scanFolder(path: string, onProgress: (filesScanned: number) => v
 /** Stops the running scan. */
 export function cancelScan(): Promise<void> {
   return invoke("cancel_scan");
+}
+
+/** Preview of "organize by type": where each file would go. Changes nothing. */
+export function planOrganize(path: string): Promise<OrganizePlan> {
+  return invoke<OrganizePlan>("plan_organize", { path });
+}
+
+/** Moves the approved files (their `source` paths from the plan). Logged, so it can be undone. */
+export function organize(root: string, approved: string[]): Promise<RunResult> {
+  return invoke<RunResult>("organize", { root, approved });
+}
+
+/** Puts every file of a run back where it was. */
+export function undoRun(runId: string): Promise<UndoResult> {
+  return invoke<UndoResult>("undo_run", { runId });
 }
 
 export function getAppInfo(): Promise<AppInfo> {

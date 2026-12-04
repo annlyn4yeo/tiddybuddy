@@ -4,5 +4,6 @@
 //! should be callable from a plain `#[test]`.
 
 pub mod categories;
+pub mod organize;
 pub mod scan;
 pub mod win;

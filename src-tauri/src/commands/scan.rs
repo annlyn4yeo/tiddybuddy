@@ -75,6 +75,7 @@ mod tests {
     /// The expected numbers are printed by the fixture script.
     #[test]
     fn scans_test_playground() {
+        let _guard = crate::commands::test_support::lock_playground();
         let playground = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-playground");
         if !playground.exists() {
             eprintln!("skipping: run `npm run make-fixtures` first");
@@ -126,9 +127,8 @@ mod tests {
     #[ignore]
     fn bench_big_folder() {
         use std::time::Instant;
-        let playground = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test-playground");
-        std::fs::create_dir_all(&playground).unwrap();
-        let dir = tempfile::Builder::new().prefix("bench-").tempdir_in(&playground).unwrap();
+        let _guard = crate::commands::test_support::lock_playground();
+        let dir = crate::commands::test_support::playground_tempdir("bench-");
         for a in 0..20 {
             for b in 0..10 {
                 for c in 0..10 {

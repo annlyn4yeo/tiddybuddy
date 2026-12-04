@@ -70,6 +70,23 @@ impl FileSystem for RealFs {
     }
 }
 
+/// The real file system, but it remembers "does this exist?" answers. Every
+/// file in one Organize run shares the same few parent folders, so the full
+/// check stops asking the disk the same marker question for each file.
+/// Make a fresh one per batch so answers never go stale.
+#[derive(Default)]
+pub struct CachedFs(std::cell::RefCell<std::collections::HashMap<PathBuf, bool>>);
+
+impl FileSystem for CachedFs {
+    fn exists(&self, path: &Path) -> bool {
+        *self.0.borrow_mut().entry(path.to_path_buf()).or_insert_with(|| RealFs.exists(path))
+    }
+
+    fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
+        RealFs.canonicalize(path)
+    }
+}
+
 /// The set of rules to apply. Built once from the current machine's
 /// environment, or by hand in tests.
 #[derive(Debug, Clone)]

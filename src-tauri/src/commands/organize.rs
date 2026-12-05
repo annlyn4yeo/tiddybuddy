@@ -79,7 +79,9 @@ fn plan(root: &Path) -> AppResult<OrganizePlan> {
     safety::check_path(root)?;
     // Canonical = full and clean, which `move_no_replace` relies on.
     let root = dunce::canonicalize(root)?;
-    Ok(plan_by_type(&root)?)
+    // Folders inside the chosen one get the same fast check the scan uses.
+    let policy = SafetyPolicy::for_current_system();
+    Ok(plan_by_type(&root, |folder| policy.check_subfolder(folder, &RealFs).is_ok())?)
 }
 
 fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResult<RunResult> {
@@ -215,6 +217,8 @@ fn logged_moves(
 fn why(e: &std::io::Error) -> String {
     match e.raw_os_error() {
         Some(32 | 33) => "in use by another program".into(), // sharing / lock violation
+        // A folder with an open file inside fails with "access denied", not "in use".
+        Some(5) => "in use by another program, or Windows doesn't allow moving it".into(),
         Some(80 | 183) => "a file with that name is already there".into(),
         Some(2 | 3) => "no longer there".into(),
         _ => e.to_string(),
@@ -266,6 +270,9 @@ mod tests {
         write("report.pdf", "report");
         let unticked = write("letter.pdf", "letter");
         let locked = write("open.pdf", "open");
+        write(r"Bali trip\a.jpg", "a"); // a whole folder moves
+        write(r"Bali trip\day 2\b.jpg", "b");
+        let locked_inside = write(r"Concert\c.jpg", "c"); // a folder with a file in use
         let before = listing(&root);
 
         let conn = memory_db();
@@ -273,21 +280,29 @@ mod tests {
             plan(&root).unwrap().moves.into_iter().map(|m| m.source).filter(|s| !s.ends_with("letter.pdf")).collect();
         approved.push(r"C:\Windows\win.ini".into()); // not in the plan: must be ignored
 
-        // Another program holds open.pdf without sharing, like Word does.
-        let handle = fs::OpenOptions::new().read(true).share_mode(0).open(&locked).unwrap();
+        // Another program holds these open without sharing, like Word does.
+        let open_exclusively = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
+        let handles = (open_exclusively(&locked), open_exclusively(&locked_inside));
         let run = run_organize(&conn, &root, &approved).unwrap();
-        drop(handle);
+        drop(handles);
 
-        assert_eq!(run.moved, 2);
-        assert_eq!(run.failed.len(), 1);
-        assert_eq!(run.failed[0].reason, "in use by another program");
+        assert_eq!(run.moved, 3);
+        let failed: Vec<_> = run.failed.iter().map(|f| (Path::new(&f.path).file_name().unwrap(), f.reason.as_str())).collect();
+        assert_eq!(
+            failed,
+            [
+                ("Concert".as_ref(), "in use by another program, or Windows doesn't allow moving it"),
+                ("open.pdf".as_ref(), "in use by another program"),
+            ]
+        );
         assert_eq!(fs::read_to_string(root.join(r"Images\beach (2).jpg")).unwrap(), "new beach");
         assert_eq!(fs::read_to_string(root.join(r"Images\beach.jpg")).unwrap(), "old beach");
+        assert_eq!(fs::read_to_string(root.join(r"Images\Bali trip\day 2\b.jpg")).unwrap(), "b");
         assert!(root.join(r"Documents\report.pdf").exists());
-        assert!(unticked.exists() && locked.exists());
+        assert!(unticked.exists() && locked.exists() && locked_inside.exists());
 
         let undo = run_undo(&conn, &run.run_id).unwrap();
-        assert_eq!(undo.restored, 2);
+        assert_eq!(undo.restored, 3);
         assert!(undo.failed.is_empty());
         assert_eq!(listing(&root), before, "everything back, and the new Documents folder is gone");
 
@@ -298,7 +313,8 @@ mod tests {
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(statuses, ["undone", "failed", "undone"]); // beach, open, report
+        // Plan order: folders "Bali trip", "Concert", then files beach, open, report.
+        assert_eq!(statuses, ["undone", "failed", "undone", "failed", "undone"]);
         assert_eq!(run_undo(&conn, &run.run_id).unwrap().restored, 0, "undoing twice does nothing");
     }
 
@@ -310,8 +326,9 @@ mod tests {
             return;
         }
         let plan = plan(&downloads).unwrap();
+        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
         let mut per_type = std::collections::BTreeMap::new();
-        for m in &plan.moves {
+        for m in plan.moves.iter().filter(|m| !m.is_folder) {
             *per_type.entry(m.category).or_insert(0) += 1;
         }
         let expected = [
@@ -324,9 +341,27 @@ mod tests {
             ("Videos", 1),
         ];
         assert_eq!(per_type, expected.into_iter().collect());
-        // 2 unfinished downloads + 2 .tmp files ("unknown type") + the Office lock file.
-        assert_eq!(plan.skipped.len(), 5);
-        assert!(plan.skipped.iter().any(|s| s.path.ends_with("~$draft.docx") && s.reason == "Office temporary file"));
+
+        let folders: Vec<_> = plan.moves.iter().filter(|m| m.is_folder).map(|m| (name(&m.source), m.category)).collect();
+        assert_eq!(folders, [("Bali trip".to_string(), "Images"), ("Old installers".to_string(), "Installers")]);
+
+        let mut left: Vec<_> = plan.skipped.iter().map(|s| (name(&s.path), s.reason)).collect();
+        left.sort();
+        let expected_left = [
+            ("Mixed stuff", "mixed contents (open it to tidy it on its own)"),
+            ("New folder", "empty"),
+            ("New folder (2)", "empty"),
+            ("Old projects", "contains a code project or protected folder"),
+            ("PortableTool", "looks like a program"),
+            ("Saved page.html", "part of a saved web page"),
+            ("Saved page_files", "part of a saved web page"),
+            ("Unconfirmed 482911.crdownload", "unknown type"),
+            ("big-video.mp4.crdownload", "unknown type"),
+            ("temp_1234.tmp", "unknown type"),
+            ("~$draft.docx", "Office temporary file"),
+            ("~WRL0001.tmp", "unknown type"),
+        ];
+        assert_eq!(left, expected_left.map(|(n, r)| (n.to_string(), r)));
     }
 
     #[test]
@@ -364,5 +399,38 @@ mod tests {
         assert_eq!(run.moved, 20_000);
         assert_eq!(undo.restored, 20_000);
         println!("BENCH 20,000 files: preview {plan_time:?} | organize {organize_time:?} | undo {undo_time:?}");
+    }
+
+    /// Speed check for whole-folder moves: 200 photo folders of 100 files each.
+    #[test]
+    #[ignore]
+    fn bench_tidy_200_folders() {
+        use std::time::Instant;
+        let _guard = lock_playground();
+        let dir = playground_tempdir("bench-");
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        for a in 0..200 {
+            let album = root.join(format!("album {a}"));
+            fs::create_dir(&album).unwrap();
+            for f in 0..100 {
+                fs::write(album.join(format!("photo {f}.jpg")), [0u8; 100]).unwrap();
+            }
+        }
+        let db_dir = tempfile::tempdir().unwrap();
+        let conn = db::open(db_dir.path()).unwrap();
+
+        let t = Instant::now();
+        let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
+        let plan_time = t.elapsed();
+        let t = Instant::now();
+        let run = run_organize(&conn, &root, &approved).unwrap();
+        let organize_time = t.elapsed();
+        let t = Instant::now();
+        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo_time = t.elapsed();
+
+        assert_eq!(run.moved, 200);
+        assert_eq!(undo.restored, 200);
+        println!("BENCH 200 folders / 20,000 files: preview {plan_time:?} | tidy {organize_time:?} | undo {undo_time:?}");
     }
 }

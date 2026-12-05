@@ -6,9 +6,12 @@ export interface PlannedMove {
   dest: string;
   /** "Images", "Documents", ... (also the folder name) */
   category: string;
+  /** True when a whole subfolder moves, with everything in it. */
+  isFolder: boolean;
 }
 
-export interface SkippedFile {
+/** A file or folder left where it is. */
+export interface SkippedItem {
   path: string;
   reason: string;
 }
@@ -16,8 +19,8 @@ export interface SkippedFile {
 export interface OrganizePlan {
   root: string;
   moves: PlannedMove[];
-  /** Files left where they are, with the reason. */
-  skipped: SkippedFile[];
+  /** Files and folders left where they are, with the reason. */
+  skipped: SkippedItem[];
 }
 
 export interface FailedMove {

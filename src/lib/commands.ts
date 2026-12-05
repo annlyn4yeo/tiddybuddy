@@ -17,6 +17,9 @@ export async function pickFolder(): Promise<string | null> {
   return typeof selected === "string" ? selected : null;
 }
 
+/** The user's own Downloads and Desktop folders, for the quick-pick buttons. */
+export { desktopDir, downloadDir } from "@tauri-apps/api/path";
+
 /**
  * Read-only scan. `onProgress` gets the number of files scanned so far,
  * a few times a second. Rejects with kind "cancelled" after `cancelScan()`.

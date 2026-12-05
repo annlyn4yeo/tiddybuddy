@@ -6,7 +6,7 @@ import type { FailedMove, OrganizePlan, RunResult, UndoResult } from "../types/o
 type State =
   | { step: "idle" }
   | { step: "busy"; message: string }
-  | { step: "preview"; plan: OrganizePlan; unticked: Set<string> }
+  | { step: "preview"; plan: OrganizePlan; unticked: Set<string>; showDetails: boolean }
   | { step: "done"; result: RunResult }
   | { step: "undone"; result: UndoResult }
   | { step: "error"; message: string };
@@ -29,6 +29,7 @@ export function OrganizePanel({ folder }: { folder: string }) {
       step: "preview",
       plan,
       unticked: new Set(),
+      showDetails: false,
     }));
 
   const box = "mt-5 space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800";
@@ -39,9 +40,9 @@ export function OrganizePanel({ folder }: { folder: string }) {
       return (
         <div className={box}>
           <button type="button" className={button} onClick={preview}>
-            Preview: organize by type
+            Tidy up this folder
           </button>
-          <p className="text-zinc-500">Shows the plan first. Nothing moves until you press Organize.</p>
+          <p className="text-zinc-500">You'll see a summary first. Nothing moves until you confirm.</p>
         </div>
       );
 
@@ -63,8 +64,11 @@ export function OrganizePanel({ folder }: { folder: string }) {
       );
 
     case "preview": {
-      const { plan, unticked } = state;
-      const chosen = plan.moves.filter((m) => !unticked.has(m.source)).map((m) => m.source);
+      const { plan, unticked, showDetails } = state;
+      const chosen = plan.moves.filter((m) => !unticked.has(m.source));
+      const files = chosen.filter((m) => !m.isFolder);
+      const folders = chosen.filter((m) => m.isFolder);
+      const typeFolders = new Set(files.map((m) => m.category)).size;
       const toggle = (source: string) => {
         const next = new Set(unticked);
         if (!next.delete(source)) next.add(source);
@@ -73,40 +77,66 @@ export function OrganizePanel({ folder }: { folder: string }) {
       const rel = (path: string) => path.slice(plan.root.length + 1);
       return (
         <div className={box}>
-          <p className="font-medium">
-            Plan: {formatCount(plan.moves.length, "file")} into type folders inside this folder. Untick anything to leave
-            it where it is. Files in subfolders aren't touched.
-          </p>
-          {plan.moves.length > 0 && (
-            <ul className="max-h-80 space-y-0.5 overflow-auto">
-              {plan.moves.map((m) => (
-                <li key={m.source}>
-                  <label className="flex gap-2 break-all">
-                    <input type="checkbox" checked={!unticked.has(m.source)} onChange={() => toggle(m.source)} />
-                    <span>
-                      {rel(m.source)} → <span className="font-mono text-xs">{rel(m.dest)}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-          <Skipped title="left where they are" files={plan.skipped} />
+          <p className="font-medium">Here's the plan:</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {files.length > 0 && (
+              <li>
+                Move {formatCount(files.length, "loose file")} into {formatCount(typeFolders, "type folder")}
+              </li>
+            )}
+            {folders.length > 0 && (
+              <li>
+                File {formatCount(folders.length, "folder")} whole:{" "}
+                {folders.map((m) => `${rel(m.source)} → ${m.category}`).join(", ")}
+              </li>
+            )}
+            {plan.skipped.length > 0 && <li>Leave {formatCount(plan.skipped.length, "item")} alone (reasons below)</li>}
+            {chosen.length === 0 && <li>Nothing to move.</li>}
+          </ul>
           <div className="flex gap-2">
             <button
               type="button"
               className={button}
               disabled={chosen.length === 0}
               onClick={() =>
-                run("Organizing…", () => organize(plan.root, chosen), (result) => ({ step: "done", result }))
+                run("Tidying up…", () => organize(plan.root, chosen.map((m) => m.source)), (result) => ({
+                  step: "done",
+                  result,
+                }))
               }
             >
-              Organize {formatCount(chosen.length, "file")}
+              Tidy up
             </button>
+            {plan.moves.length > 0 && (
+              <button
+                type="button"
+                className={button}
+                aria-expanded={showDetails}
+                onClick={() => setState({ ...state, showDetails: !showDetails })}
+              >
+                {showDetails ? "Hide details" : "See details"}
+              </button>
+            )}
             <button type="button" className={button} onClick={() => setState({ step: "idle" })}>
               Cancel
             </button>
           </div>
+          {showDetails && (
+            <ul className="max-h-80 space-y-0.5 overflow-auto">
+              {plan.moves.map((m) => (
+                <li key={m.source}>
+                  <label className="flex gap-2 break-all">
+                    <input type="checkbox" checked={!unticked.has(m.source)} onChange={() => toggle(m.source)} />
+                    <span>
+                      {rel(m.source)}
+                      {m.isFolder && " (whole folder)"} → <span className="font-mono text-xs">{rel(m.dest)}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Skipped title="left alone" files={plan.skipped} />
         </div>
       );
     }
@@ -115,7 +145,7 @@ export function OrganizePanel({ folder }: { folder: string }) {
       const { result } = state;
       return (
         <div className={box}>
-          <p className="font-medium">Moved {formatCount(result.moved, "file")}.</p>
+          <p className="font-medium">Done: moved {formatCount(result.moved, "item")}.</p>
           <Skipped title="couldn't be moved" files={result.failed} />
           {result.moved > 0 && (
             <button
@@ -136,7 +166,7 @@ export function OrganizePanel({ folder }: { folder: string }) {
     case "undone":
       return (
         <div className={box}>
-          <p className="font-medium">Undone: put {formatCount(state.result.restored, "file")} back.</p>
+          <p className="font-medium">Undone: put {formatCount(state.result.restored, "item")} back.</p>
           <Skipped title="couldn't be put back" files={state.result.failed} />
         </div>
       );
@@ -148,7 +178,7 @@ function Skipped({ title, files }: { title: string; files: FailedMove[] }) {
   return (
     <details>
       <summary className="cursor-pointer select-none">
-        {formatCount(files.length, "file")} {title}
+        {formatCount(files.length, "item")} {title}
       </summary>
       <ul className="mt-2 space-y-1 pl-5 text-zinc-600 dark:text-zinc-400">
         {files.map((f) => (

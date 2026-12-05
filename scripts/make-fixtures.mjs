@@ -301,6 +301,27 @@ write("Downloads/~$draft.docx", bytes(162, 9)); // Office lock file
 emptyDir("Downloads/New folder");
 emptyDir("Downloads/New folder (2)");
 
+// --- Downloads subfolders, for "Smart tidy": filed whole, or left alone ---
+write("Downloads/Bali trip/IMG_001.jpg", beachPhoto); // mostly photos -> Images\Bali trip
+write("Downloads/Bali trip/IMG_002.jpg", beachPhoto);
+write("Downloads/Bali trip/IMG_003.jpg", beachPhoto);
+write("Downloads/Bali trip/sunset.png", png(24, 24, [255, 140, 0]));
+const baliIni = write("Downloads/Bali trip/desktop.ini", "[.ShellClassInfo]\r\n");
+if (process.platform === "win32") execFileSync("attrib", ["+h", "+s", baliIni]); // ignored when counting
+write("Downloads/Old installers/setup-v1.exe", fakeExe(20, 4096)); // only installers -> Installers\Old installers
+write("Downloads/Old installers/setup-v2.msi", fakeMsi(21, 4096));
+write("Downloads/PortableTool/tool.exe", fakeExe(22, 4096)); // a program: left alone
+write("Downloads/PortableTool/helper.dll", bytes(2048, 23));
+write("Downloads/PortableTool/readme.txt", "how to use the tool\n");
+write("Downloads/Saved page.html", "<!doctype html><title>saved</title>\n"); // a saved web page: both left alone
+write("Downloads/Saved page_files/style.css", "body { color: red }\n");
+write("Downloads/Saved page_files/logo.png", png(8, 8, [0, 128, 0]));
+write("Downloads/Mixed stuff/letter.pdf", pdf("A letter")); // mixed: left alone
+write("Downloads/Mixed stuff/photo.jpg", beachPhoto);
+write("Downloads/Mixed stuff/tune.mp3", fakeMp3(24, 4096));
+write("Downloads/Old projects/site/.git/HEAD", "ref: refs/heads/main\n"); // holds a code project: left alone
+write("Downloads/Old projects/site/index.html", "<!doctype html><title>old</title>\n");
+
 // --- Desktop: nested chaos ---
 write("Desktop/Untitled.png", png(32, 32, [255, 99, 71]), { mtime: "2024-05-05T05:05:00" });
 write("Desktop/Copy of report.pdf", reportPdf, { mtime: "2023-10-02T09:00:00" }); // duplicate

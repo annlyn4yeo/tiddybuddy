@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
 import { OrganizePanel } from "../components/OrganizePanel";
-import { cancelScan, pickFolder, scanFolder, toAppError } from "../lib/commands";
+import { cancelScan, desktopDir, downloadDir, pickFolder, scanFolder, toAppError } from "../lib/commands";
 import type { AppError } from "../types/app";
 import type { FolderSummary } from "../types/scan";
 
@@ -14,8 +14,15 @@ type ScanState =
 export function ScanPage() {
   const [state, setState] = useState<ScanState>({ status: "idle" });
 
-  async function handleChooseFolder() {
-    const path = await pickFolder();
+  /** `getPath` resolves to the folder to scan, or null if the user cancelled. */
+  async function scan(getPath: () => Promise<string | null>) {
+    let path: string | null;
+    try {
+      path = await getPath();
+    } catch (err) {
+      setState({ status: "error", error: toAppError(err) });
+      return;
+    }
     if (!path) return; // user cancelled the picker
 
     setState({ status: "scanning", path, filesScanned: 0 });
@@ -41,14 +48,26 @@ export function ScanPage() {
         </p>
       </div>
 
-      <button
-        type="button"
-        onClick={handleChooseFolder}
-        disabled={scanning}
-        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:opacity-60"
-      >
-        {scanning ? "Scanning…" : "Choose folder"}
-      </button>
+      {/* Start where the mess usually is: Downloads and Desktop, or any folder. */}
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["Downloads", downloadDir],
+            ["Desktop", desktopDir],
+            ["Choose folder…", pickFolder],
+          ] as const
+        ).map(([label, getPath]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => scan(getPath)}
+            disabled={scanning}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:opacity-60"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       {state.status === "scanning" && (
         <div className="flex items-center gap-3 text-sm text-zinc-500">

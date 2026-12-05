@@ -3,6 +3,12 @@
 
 use std::path::Path;
 
+/// Every category that becomes a folder when tidying (all but "Other").
+/// Keep in sync with the `match` below.
+pub const FOLDER_NAMES: &[&str] = &[
+    "Images", "Videos", "Audio", "Documents", "Spreadsheets", "Presentations", "Archives", "Installers", "Code",
+];
+
 /// Category for a file name, e.g. `holiday.JPG` -> "Images".
 /// Only the last extension counts, so `backup.tar.gz` is an archive.
 pub fn category_of(path: &Path) -> &'static str {

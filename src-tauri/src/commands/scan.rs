@@ -84,29 +84,30 @@ mod tests {
         let playground = dunce::canonicalize(&playground).unwrap();
         let summary = scan(&playground).unwrap();
 
-        assert_eq!(summary.file_count, 49);
-        assert_eq!(summary.folder_count, 22);
-        assert_eq!(summary.total_bytes, 2_746_119);
+        assert_eq!(summary.file_count, 65);
+        assert_eq!(summary.folder_count, 28);
+        assert_eq!(summary.total_bytes, 2_769_367);
         assert_eq!(summary.unreadable_count, 0, "long paths must be readable");
         let mut skipped: Vec<_> = summary.skipped_folders.iter().map(|f| f.path.as_str()).collect();
         skipped.sort();
-        assert_eq!(skipped.len(), 2);
-        assert!(skipped[0].ends_with(r"Projects\js-tool"));
-        assert!(skipped[1].ends_with(r"Projects\my-website"));
+        assert_eq!(skipped.len(), 3);
+        assert!(skipped[0].ends_with(r"Downloads\Old projects\site"));
+        assert!(skipped[1].ends_with(r"Projects\js-tool"));
+        assert!(skipped[2].ends_with(r"Projects\my-website"));
 
         // Per-type counts, worked out by hand from scripts/make-fixtures.mjs.
         let counts: std::collections::HashMap<_, _> =
             summary.categories.iter().map(|c| (c.category, c.file_count)).collect();
         let expected = [
-            ("Documents", 19),
-            ("Images", 13),
-            ("Other", 8),
-            ("Installers", 3),
+            ("Documents", 21),
+            ("Images", 19),
+            ("Other", 10),
+            ("Installers", 6),
             ("Archives", 2),
             ("Videos", 1),
-            ("Audio", 1),
+            ("Audio", 2),
             ("Spreadsheets", 1),
-            ("Code", 1),
+            ("Code", 3),
         ];
         assert_eq!(counts, expected.into_iter().collect());
 

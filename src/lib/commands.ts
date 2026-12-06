@@ -8,7 +8,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
-import type { OrganizePlan, RunResult, UndoResult } from "../types/organize";
+import type { OrganizePlan, RunResult, RunSummary, UndoResult } from "../types/organize";
 import type { FolderSummary } from "../types/scan";
 
 /** Opens the native Windows folder picker. Resolves to `null` if cancelled. */
@@ -48,6 +48,11 @@ export function organize(root: string, approved: string[]): Promise<RunResult> {
 /** Puts every file of a run back where it was. */
 export function undoRun(runId: string): Promise<UndoResult> {
   return invoke<UndoResult>("undo_run", { runId });
+}
+
+/** Every past tidy-up, newest first. */
+export function listRuns(): Promise<RunSummary[]> {
+  return invoke<RunSummary[]>("list_runs");
 }
 
 export function getAppInfo(): Promise<AppInfo> {

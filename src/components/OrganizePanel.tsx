@@ -172,11 +172,11 @@ type UndoState =
   | { step: "error"; message: string };
 
 /**
- * Undo for the last tidy-up. Lives on the page, not in the panel, so a new
- * scan doesn't take it away. Undoing again is safe: it only retries what
- * didn't go back, so "Try again" is offered when something failed.
+ * Undo for one tidy-up: the last one (on the scan page, so a new scan doesn't
+ * take it away) or any past one (History page). Undoing again is safe: it only
+ * retries what didn't go back, so "Try again" is offered when something failed.
  */
-export function UndoLastRun({ run }: { run: TidyRun }) {
+export function UndoRun({ run, title = "Last tidy-up" }: { run: TidyRun; title?: string }) {
   const [state, setState] = useState<UndoState>({ step: "ready" });
 
   async function undo() {
@@ -199,7 +199,7 @@ export function UndoLastRun({ run }: { run: TidyRun }) {
       {state.step === "ready" && (
         <>
           <p>
-            Last tidy-up: moved {formatCount(run.moved, "item")} in <span className="break-all">{run.folder}</span>.
+            {title}: moved {formatCount(run.moved, "item")} in <span className="break-all">{run.folder}</span>.
           </p>
           {undoButton("Undo")}
         </>

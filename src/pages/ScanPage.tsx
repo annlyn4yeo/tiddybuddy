@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
-import { OrganizePanel, type TidyRun, UndoLastRun } from "../components/OrganizePanel";
+import { OrganizePanel, type TidyRun, UndoRun } from "../components/OrganizePanel";
 import { cancelScan, desktopDir, downloadDir, pickFolder, scanFolder, toAppError } from "../lib/commands";
 import type { AppError } from "../types/app";
 import type { FolderSummary } from "../types/scan";
@@ -71,7 +71,7 @@ export function ScanPage() {
         ))}
       </div>
 
-      {lastRun && <UndoLastRun key={lastRun.runId} run={lastRun} />}
+      {lastRun && <UndoRun key={lastRun.runId} run={lastRun} />}
 
       {state.status === "scanning" && (
         <div className="flex items-center gap-3 text-sm text-zinc-500">

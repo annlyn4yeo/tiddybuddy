@@ -33,6 +33,7 @@ pub fn run() {
             commands::organize::plan_organize,
             commands::organize::organize,
             commands::organize::undo_run,
+            commands::organize::list_runs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

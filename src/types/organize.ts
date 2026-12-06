@@ -34,6 +34,19 @@ export interface RunResult {
   failed: FailedMove[];
 }
 
+/** One past tidy-up, for the History page. */
+export interface RunSummary {
+  runId: string;
+  /** The folder that was tidied. */
+  folder: string;
+  /** When it ran: UTC, ISO 8601. */
+  started: string;
+  /** Items still where the run put them: what Undo would put back. */
+  moved: number;
+  /** Items already put back. */
+  putBack: number;
+}
+
 export interface UndoResult {
   restored: number;
   failed: FailedMove[];

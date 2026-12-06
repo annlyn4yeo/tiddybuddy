@@ -35,5 +35,6 @@ test-playground/
 .env
 .env.*
 
-# Project notes (CLAUDE.md, PLAN.md, STATUS.md, FEATURES.md, ...) stay local, never committed.
+# Project notes (CLAUDE.md, PLAN.md, STATUS.md, FEATURES.md, DESIGN.md, ...) stay local, never committed.
 *.md
+DESIGN.md

@@ -68,6 +68,32 @@ pub async fn undo_run(app: AppHandle, run_id: String) -> AppResult<UndoResult> {
     .await
 }
 
+/// One past tidy-up, for the History page.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub run_id: String,
+    /// The folder that was tidied.
+    pub folder: String,
+    /// When it ran: UTC, ISO 8601.
+    pub started: String,
+    /// Items still where the run put them: what Undo would put back.
+    pub moved: i64,
+    /// Items already put back.
+    pub put_back: i64,
+}
+
+/// Every past tidy-up, newest first.
+#[tauri::command]
+pub async fn list_runs(app: AppHandle) -> AppResult<Vec<RunSummary>> {
+    blocking(move || {
+        let db = app.state::<Db>();
+        let conn = db.conn.lock().expect("database mutex poisoned");
+        runs(&conn)
+    })
+    .await
+}
+
 /// Run disk work on a background thread so the window doesn't freeze.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(work)
@@ -122,25 +148,63 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
     Ok(result)
 }
 
+/// The runs in the undo log (not Undo's own moves back), newest first. A run
+/// counts once at least one of its moves happened. Its folder is the parent of
+/// any moved item: they all came from directly inside the folder that was tidied.
+fn runs(conn: &Connection) -> AppResult<Vec<RunSummary>> {
+    let rows: Vec<(String, String, String, i64, i64)> = conn
+        .prepare(
+            "SELECT run_id, MIN(timestamp), MIN(source_path),
+                    SUM(status IN ('done', 'pending')), SUM(status = 'undone')
+             FROM operations
+             WHERE action = 'move' AND run_id NOT LIKE '%-undo'
+             GROUP BY run_id
+             HAVING SUM(status != 'failed') > 0
+             ORDER BY MIN(id) DESC",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows
+        .into_iter()
+        .map(|(run_id, started, source, moved, put_back)| RunSummary {
+            run_id,
+            folder: Path::new(&source).parent().map(|p| p.display().to_string()).unwrap_or(source),
+            started,
+            moved,
+            put_back,
+        })
+        .collect())
+}
+
 fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
     let policy = SafetyPolicy::for_current_system();
     // Newest first, so the folder ends up exactly as it was. `pending` too: if
-    // the app died mid-run, some of those files moved. For one that didn't,
-    // moving it back just fails ("no longer there") and nothing is touched.
-    let rows: Vec<(i64, String, String)> = conn
+    // the app died mid-run, some of those files moved.
+    let rows: Vec<(i64, String, String, String)> = conn
         .prepare(
-            "SELECT id, source_path, dest_path FROM operations
+            "SELECT id, source_path, dest_path, status FROM operations
              WHERE run_id = ?1 AND action = 'move' AND status IN ('done', 'pending') ORDER BY id DESC",
         )?
-        .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
-    let back: Vec<(String, String)> = rows.iter().map(|(_, source, dest)| (dest.clone(), source.clone())).collect();
+    // A `pending` file still where it started, with nothing at its destination,
+    // never moved (the app stopped first). Settle it as `failed` instead of
+    // reporting "no longer there" on every undo. Unsure (can't tell) = try the undo.
+    let is_there = |p: &str| Path::new(p).try_exists().ok();
+    let (never_moved, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(_, source, dest, status)| {
+        status == "pending" && is_there(source) == Some(true) && is_there(dest) == Some(false)
+    });
+
+    let back: Vec<(String, String)> = rows.iter().map(|(_, source, dest, _)| (dest.clone(), source.clone())).collect();
     let outcomes = logged_moves(conn, &policy, &format!("{run_id}-undo"), &back)?; // the moves back are logged too
 
     let mut result = UndoResult { restored: 0, failed: Vec::new() };
     let tx = conn.unchecked_transaction()?;
-    for ((id, _, dest), outcome) in rows.into_iter().zip(outcomes) {
+    for (id, ..) in never_moved {
+        tx.execute("UPDATE operations SET status = 'failed' WHERE id = ?1", [id])?;
+    }
+    for ((id, _, dest, _), outcome) in rows.into_iter().zip(outcomes) {
         match outcome {
             Ok(()) => {
                 tx.execute("UPDATE operations SET status = 'undone' WHERE id = ?1", [id])?;
@@ -316,8 +380,18 @@ mod tests {
         assert!(root.join(r"Documents\report.pdf").exists());
         assert!(unticked.exists() && locked.exists() && locked_inside.exists());
 
+        let summary = |moved, put_back| RunSummary {
+            run_id: run.run_id.clone(),
+            folder: root.display().to_string(),
+            started: runs(&conn).unwrap()[0].started.clone(),
+            moved,
+            put_back,
+        };
+        assert_eq!(runs(&conn).unwrap(), [summary(3, 0)]);
+
         let undo = run_undo(&conn, &run.run_id).unwrap();
         assert_eq!(undo.restored, 3);
+        assert_eq!(runs(&conn).unwrap(), [summary(0, 3)], "one entry: Undo's own moves aren't listed");
         assert!(undo.failed.is_empty());
         assert_eq!(listing(&root), before, "everything back; the new Documents, 2023 and April folders are gone");
 
@@ -350,6 +424,7 @@ mod tests {
         drop(handle);
 
         assert_eq!((run.moved, run.failed.len()), (0, 1));
+        assert!(runs(&conn).unwrap().is_empty(), "nothing moved, so nothing to list");
         assert_eq!(listing(&root), before, "no empty Images / year / month folders left");
     }
 
@@ -410,8 +485,11 @@ mod tests {
         assert_eq!(undo.restored, 1);
         assert_eq!(fs::read_to_string(&report).unwrap(), "report", "the moved file is back");
         assert_eq!(fs::read_to_string(&letter).unwrap(), "letter", "the unmoved file is untouched");
-        let reasons: Vec<_> = undo.failed.iter().map(|f| f.reason.as_str()).collect();
-        assert_eq!(reasons, ["no longer there"]);
+        assert!(undo.failed.is_empty(), "letter.pdf never moved: nothing to report");
+        let letter_status: String =
+            conn.query_row("SELECT status FROM operations WHERE source_path LIKE '%letter.pdf'", [], |r| r.get(0)).unwrap();
+        assert_eq!(letter_status, "failed", "settled, so History doesn't offer it again");
+        assert_eq!((runs(&conn).unwrap()[0].moved, runs(&conn).unwrap()[0].put_back), (0, 1));
     }
 
     /// Read-only: the plan for the fixture Downloads folder (scripts/make-fixtures.mjs).

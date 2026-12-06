@@ -5,5 +5,6 @@
 
 pub mod categories;
 pub mod organize;
+pub mod photo_date;
 pub mod scan;
 pub mod win;

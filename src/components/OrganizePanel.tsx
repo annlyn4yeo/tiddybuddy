@@ -8,11 +8,21 @@ type State =
   | { step: "busy"; message: string }
   | { step: "preview"; plan: OrganizePlan; unticked: Set<string>; showDetails: boolean }
   | { step: "done"; result: RunResult }
-  | { step: "undone"; result: UndoResult }
   | { step: "error"; message: string };
 
+/** A finished tidy-up that can still be undone. */
+export interface TidyRun {
+  runId: string;
+  folder: string;
+  moved: number;
+}
+
+const box = "mt-5 space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800";
+const button = "rounded-lg border border-zinc-300 px-3 py-1 disabled:opacity-50 dark:border-zinc-700";
+
 // Plain on purpose: the visual design comes in the UI phase.
-export function OrganizePanel({ folder }: { folder: string }) {
+// `onTidied` hands the run to the page, which keeps its Undo button even after a new scan.
+export function OrganizePanel({ folder, onTidied }: { folder: string; onTidied: (run: TidyRun) => void }) {
   const [state, setState] = useState<State>({ step: "idle" });
 
   async function run<T>(message: string, work: () => Promise<T>, next: (value: T) => State) {
@@ -31,9 +41,6 @@ export function OrganizePanel({ folder }: { folder: string }) {
       unticked: new Set(),
       showDetails: false,
     }));
-
-  const box = "mt-5 space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800";
-  const button = "rounded-lg border border-zinc-300 px-3 py-1 disabled:opacity-50 dark:border-zinc-700";
 
   switch (state.step) {
     case "idle":
@@ -82,6 +89,7 @@ export function OrganizePanel({ folder }: { folder: string }) {
             {files.length > 0 && (
               <li>
                 Move {formatCount(files.length, "loose file")} into {formatCount(typeFolders, "type folder")}
+                {files.some((m) => m.category === "Images") && " (pictures by year and month taken)"}
               </li>
             )}
             {folders.length > 0 && (
@@ -99,10 +107,10 @@ export function OrganizePanel({ folder }: { folder: string }) {
               className={button}
               disabled={chosen.length === 0}
               onClick={() =>
-                run("Tidying up…", () => organize(plan.root, chosen.map((m) => m.source)), (result) => ({
-                  step: "done",
-                  result,
-                }))
+                run("Tidying up…", () => organize(plan.root, chosen.map((m) => m.source)), (result) => {
+                  if (result.moved > 0) onTidied({ runId: result.runId, folder: plan.root, moved: result.moved });
+                  return { step: "done", result };
+                })
               }
             >
               Tidy up
@@ -147,30 +155,71 @@ export function OrganizePanel({ folder }: { folder: string }) {
         <div className={box}>
           <p className="font-medium">Done: moved {formatCount(result.moved, "item")}.</p>
           <Skipped title="couldn't be moved" files={result.failed} />
-          {result.moved > 0 && (
-            <button
-              type="button"
-              className={button}
-              onClick={() =>
-                run("Putting everything back…", () => undoRun(result.runId), (r) => ({ step: "undone", result: r }))
-              }
-            >
-              Undo
-            </button>
-          )}
-          <p className="text-zinc-500">The folder summary above is from before; scan again to refresh it.</p>
+          <p className="text-zinc-500">
+            The folder summary above is from before; scan again to refresh it.
+            {result.moved > 0 && " The Undo button at the top stays until your next tidy-up."}
+          </p>
         </div>
       );
     }
+  }
+}
 
-    case "undone":
-      return (
-        <div className={box}>
+type UndoState =
+  | { step: "ready" }
+  | { step: "busy" }
+  | { step: "undone"; result: UndoResult }
+  | { step: "error"; message: string };
+
+/**
+ * Undo for the last tidy-up. Lives on the page, not in the panel, so a new
+ * scan doesn't take it away. Undoing again is safe: it only retries what
+ * didn't go back, so "Try again" is offered when something failed.
+ */
+export function UndoLastRun({ run }: { run: TidyRun }) {
+  const [state, setState] = useState<UndoState>({ step: "ready" });
+
+  async function undo() {
+    setState({ step: "busy" });
+    try {
+      setState({ step: "undone", result: await undoRun(run.runId) });
+    } catch (err) {
+      setState({ step: "error", message: toAppError(err).message });
+    }
+  }
+
+  const undoButton = (label: string) => (
+    <button type="button" className={button} onClick={undo}>
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="space-y-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800" aria-live="polite">
+      {state.step === "ready" && (
+        <>
+          <p>
+            Last tidy-up: moved {formatCount(run.moved, "item")} in <span className="break-all">{run.folder}</span>.
+          </p>
+          {undoButton("Undo")}
+        </>
+      )}
+      {state.step === "busy" && <p>Putting everything back…</p>}
+      {state.step === "undone" && (
+        <>
           <p className="font-medium">Undone: put {formatCount(state.result.restored, "item")} back.</p>
           <Skipped title="couldn't be put back" files={state.result.failed} />
-        </div>
-      );
-  }
+          {state.result.failed.length > 0 && undoButton("Try again")}
+        </>
+      )}
+      {state.step === "error" && (
+        <>
+          <p role="alert">Something went wrong: {state.message}</p>
+          {undoButton("Try again")}
+        </>
+      )}
+    </div>
+  );
 }
 
 function Skipped({ title, files }: { title: string; files: FailedMove[] }) {

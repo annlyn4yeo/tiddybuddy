@@ -4,7 +4,7 @@
 //! undo log, the move itself, then `done` or `failed`.
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
@@ -92,10 +92,14 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
     let policy = SafetyPolicy::for_current_system();
     let run_id = format!("run-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
 
-    // Type folders that don't exist yet: log each one, then create it.
-    let folders: BTreeSet<PathBuf> =
-        moves.iter().filter_map(|m| Path::new(&m.dest).parent().map(Path::to_path_buf)).collect();
-    for folder in folders.into_iter().filter(|f| !f.exists()) {
+    // Folders that don't exist yet (`Images`, `Images\2023`, `Images\2023\04 April`):
+    // log each one, then create it. Sorted, so a parent comes before its children.
+    let parents: BTreeSet<&Path> = moves.iter().filter_map(|m| Path::new(&m.dest).parent()).collect();
+    let mut folders = BTreeSet::new();
+    for parent in parents {
+        folders.extend(parent.ancestors().take_while(|f| !f.exists()).map(Path::to_path_buf));
+    }
+    for folder in folders {
         policy.check(&folder, &RealFs)?;
         conn.execute(
             "INSERT INTO created_folders (run_id, path) VALUES (?1, ?2)",
@@ -106,6 +110,8 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
 
     let pairs: Vec<(String, String)> = moves.into_iter().map(|m| (m.source, m.dest)).collect();
     let outcomes = logged_moves(conn, &policy, &run_id, &pairs)?;
+    // A new folder whose files all failed to move (in use, say) is still empty: don't leave it behind.
+    remove_empty_created_folders(conn, &policy, &run_id)?;
     let mut result = RunResult { run_id, moved: 0, failed: Vec::new() };
     for ((source, _), outcome) in pairs.into_iter().zip(outcomes) {
         match outcome {
@@ -145,10 +151,16 @@ fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
     }
     tx.commit()?;
 
-    // Remove the type folders this run made. `remove_dir` only removes an EMPTY
-    // folder (it fails otherwise), so no file can ever be lost here.
+    remove_empty_created_folders(conn, &policy, run_id)?;
+    Ok(result)
+}
+
+/// Remove the folders a run made, newest first (month, then year, then type),
+/// but only the ones that are empty. `remove_dir` fails on a folder with
+/// anything in it, so no file can ever be lost here.
+fn remove_empty_created_folders(conn: &Connection, policy: &SafetyPolicy, run_id: &str) -> AppResult<()> {
     let folders: Vec<String> = conn
-        .prepare("SELECT path FROM created_folders WHERE run_id = ?1")?
+        .prepare("SELECT path FROM created_folders WHERE run_id = ?1 ORDER BY rowid DESC")?
         .query_map([run_id], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for folder in folders {
@@ -156,7 +168,7 @@ fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
             let _ = std::fs::remove_dir(&folder); // not empty or already gone: leave it
         }
     }
-    Ok(result)
+    Ok(())
 }
 
 /// Move each `(from, to)` pair, by the rules:
@@ -266,7 +278,10 @@ mod tests {
             p
         };
         write(r"Images\beach.jpg", "old beach"); // the user's own Images folder
-        write("beach.jpg", "new beach");
+        let photo = write("beach.jpg", "new beach");
+        // Dated April 2023, so it goes into new `Images\2023\04 April` folders.
+        let april_2023 = UNIX_EPOCH + std::time::Duration::from_secs(1_681_300_000);
+        fs::File::options().write(true).open(&photo).unwrap().set_modified(april_2023).unwrap();
         write("report.pdf", "report");
         let unticked = write("letter.pdf", "letter");
         let locked = write("open.pdf", "open");
@@ -295,7 +310,7 @@ mod tests {
                 ("open.pdf".as_ref(), "in use by another program"),
             ]
         );
-        assert_eq!(fs::read_to_string(root.join(r"Images\beach (2).jpg")).unwrap(), "new beach");
+        assert_eq!(fs::read_to_string(root.join(r"Images\2023\04 April\beach.jpg")).unwrap(), "new beach");
         assert_eq!(fs::read_to_string(root.join(r"Images\beach.jpg")).unwrap(), "old beach");
         assert_eq!(fs::read_to_string(root.join(r"Images\Bali trip\day 2\b.jpg")).unwrap(), "b");
         assert!(root.join(r"Documents\report.pdf").exists());
@@ -304,7 +319,7 @@ mod tests {
         let undo = run_undo(&conn, &run.run_id).unwrap();
         assert_eq!(undo.restored, 3);
         assert!(undo.failed.is_empty());
-        assert_eq!(listing(&root), before, "everything back, and the new Documents folder is gone");
+        assert_eq!(listing(&root), before, "everything back; the new Documents, 2023 and April folders are gone");
 
         let statuses: Vec<String> = conn
             .prepare("SELECT status FROM operations WHERE run_id = ?1 ORDER BY id")
@@ -316,6 +331,87 @@ mod tests {
         // Plan order: folders "Bali trip", "Concert", then files beach, open, report.
         assert_eq!(statuses, ["undone", "failed", "undone", "failed", "undone"]);
         assert_eq!(run_undo(&conn, &run.run_id).unwrap().restored, 0, "undoing twice does nothing");
+    }
+
+    #[test]
+    fn failed_moves_leave_no_empty_folders_behind() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _guard = lock_playground();
+        let dir = playground_tempdir("empty-");
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        let photo = root.join("beach.jpg");
+        fs::write(&photo, "pic").unwrap();
+        let before = listing(&root);
+
+        let conn = memory_db();
+        let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
+        let handle = fs::OpenOptions::new().read(true).share_mode(0).open(&photo).unwrap(); // "in use"
+        let run = run_organize(&conn, &root, &approved).unwrap();
+        drop(handle);
+
+        assert_eq!((run.moved, run.failed.len()), (0, 1));
+        assert_eq!(listing(&root), before, "no empty Images / year / month folders left");
+    }
+
+    /// `Documents` here is a junction (a folder link) into an AppData folder. The
+    /// destination doesn't exist yet, but the check must still see where it leads.
+    #[test]
+    fn never_moves_a_file_through_a_folder_link() {
+        let _guard = lock_playground();
+        let dir = playground_tempdir("junction-");
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let app_folder = base.join(r"AppData\Roaming\SomeApp");
+        let root = base.join("Downloads");
+        fs::create_dir_all(&app_folder).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("report.pdf"), "report").unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(root.join("Documents"))
+            .arg(&app_folder)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "couldn't make the junction: {made:?}");
+
+        let conn = memory_db();
+        let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
+        assert_eq!(approved.len(), 1);
+        let run = run_organize(&conn, &root, &approved).unwrap();
+
+        assert_eq!(run.moved, 0);
+        assert_eq!(run.failed[0].reason, safety::BlockReason::AppData.to_string());
+        assert!(root.join("report.pdf").exists());
+        assert_eq!(fs::read_dir(&app_folder).unwrap().count(), 0, "nothing landed in AppData");
+    }
+
+    /// Crash recovery: rows still `pending` (the app died mid-run) are undone too.
+    #[test]
+    fn undo_puts_back_moves_left_pending_by_a_crash() {
+        let _guard = lock_playground();
+        let dir = playground_tempdir("crash-");
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        fs::create_dir(root.join("Documents")).unwrap();
+        // The app crashed after moving report.pdf, before moving letter.pdf.
+        let (report, report_moved) = (root.join("report.pdf"), root.join(r"Documents\report.pdf"));
+        let (letter, letter_dest) = (root.join("letter.pdf"), root.join(r"Documents\letter.pdf"));
+        fs::write(&report_moved, "report").unwrap();
+        fs::write(&letter, "letter").unwrap();
+
+        let conn = memory_db();
+        for (from, to) in [(&report, &report_moved), (&letter, &letter_dest)] {
+            conn.execute(
+                "INSERT INTO operations (run_id, source_path, dest_path, action) VALUES ('run-crash', ?1, ?2, 'move')",
+                params![from.display().to_string(), to.display().to_string()],
+            )
+            .unwrap(); // status defaults to 'pending'
+        }
+
+        let undo = run_undo(&conn, "run-crash").unwrap();
+        assert_eq!(undo.restored, 1);
+        assert_eq!(fs::read_to_string(&report).unwrap(), "report", "the moved file is back");
+        assert_eq!(fs::read_to_string(&letter).unwrap(), "letter", "the unmoved file is untouched");
+        let reasons: Vec<_> = undo.failed.iter().map(|f| f.reason.as_str()).collect();
+        assert_eq!(reasons, ["no longer there"]);
     }
 
     /// Read-only: the plan for the fixture Downloads folder (scripts/make-fixtures.mjs).
@@ -341,6 +437,9 @@ mod tests {
             ("Videos", 1),
         ];
         assert_eq!(per_type, expected.into_iter().collect());
+        // Taken April 2023 (EXIF), though the file says February 2024: date taken wins.
+        let copy = plan.moves.iter().find(|m| m.source.ends_with("beach copy.jpg")).unwrap();
+        assert!(copy.dest.ends_with(r"Images\2023\04 April\beach copy.jpg"), "{}", copy.dest);
 
         let folders: Vec<_> = plan.moves.iter().filter(|m| m.is_folder).map(|m| (name(&m.source), m.category)).collect();
         assert_eq!(folders, [("Bali trip".to_string(), "Images"), ("Old installers".to_string(), "Installers")]);
@@ -362,6 +461,28 @@ mod tests {
             ("~WRL0001.tmp", "unknown type"),
         ];
         assert_eq!(left, expected_left.map(|(n, r)| (n.to_string(), r)));
+    }
+
+    /// Read-only: the fixture Photos have a "date taken" that differs from their file date.
+    #[test]
+    fn plans_playground_photos_by_date_taken() {
+        let photos = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\test-playground\Photos");
+        if !photos.exists() {
+            return;
+        }
+        let plan = plan(&photos).unwrap();
+        let dests: Vec<_> = plan.moves.iter().map(|m| m.dest.strip_prefix(&plan.root).unwrap()).collect();
+        assert_eq!(
+            dests,
+            [
+                r"\Images\2019\07 July\DSC_0001.JPG",
+                r"\Images\2019\07 July\DSC_0002.JPG",
+                r"\Images\2023\04 April\IMG_0420.jpeg",
+                r"\Images\2024\07 July\IMG_1234.HEIC", // not a real HEIC: its file date
+                r"\Images\2021\12 December\PXL_20211224_190000.jpg",
+                r"\Images\2018\02 February\no-exif-photo.jpg", // no date taken: its file date
+            ]
+        );
     }
 
     #[test]

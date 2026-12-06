@@ -70,20 +70,31 @@ impl FileSystem for RealFs {
     }
 }
 
-/// The real file system, but it remembers "does this exist?" answers. Every
-/// file in one Organize run shares the same few parent folders, so the full
-/// check stops asking the disk the same marker question for each file.
+/// The real file system, but it remembers its answers. Every file in one
+/// Organize run shares the same few parent folders, so the full check stops
+/// asking the disk the same question (is there a `.git` here? where does the
+/// destination folder really lead?) for each file.
 /// Make a fresh one per batch so answers never go stale.
 #[derive(Default)]
-pub struct CachedFs(std::cell::RefCell<std::collections::HashMap<PathBuf, bool>>);
+pub struct CachedFs {
+    exists: std::cell::RefCell<std::collections::HashMap<PathBuf, bool>>,
+    /// Real paths found so far. Only "found" answers: a destination that doesn't
+    /// exist yet is asked about once, then its (cached) folder is used.
+    real: std::cell::RefCell<std::collections::HashMap<PathBuf, PathBuf>>,
+}
 
 impl FileSystem for CachedFs {
     fn exists(&self, path: &Path) -> bool {
-        *self.0.borrow_mut().entry(path.to_path_buf()).or_insert_with(|| RealFs.exists(path))
+        *self.exists.borrow_mut().entry(path.to_path_buf()).or_insert_with(|| RealFs.exists(path))
     }
 
     fn canonicalize(&self, path: &Path) -> Option<PathBuf> {
-        RealFs.canonicalize(path)
+        if let Some(real) = self.real.borrow().get(path) {
+            return Some(real.clone());
+        }
+        let real = RealFs.canonicalize(path)?;
+        self.real.borrow_mut().insert(path.to_path_buf(), real.clone());
+        Some(real)
     }
 }
 
@@ -135,10 +146,8 @@ impl SafetyPolicy {
             return Err(BlockReason::NotAbsolute);
         }
 
-        // Resolve junctions/symlinks so `C:\MyLink -> C:\Windows` can't sneak
-        // through. If the path doesn't exist yet, fall back to cleaning up
-        // `.` and `..` by hand.
-        let resolved = fs.canonicalize(path).unwrap_or_else(|| lexical_clean(path));
+        // Resolve junctions/symlinks so `C:\MyLink -> C:\Windows` can't sneak through.
+        let resolved = resolve(path, fs);
         let norm = NormPath::new(&resolved).ok_or(BlockReason::NotAbsolute)?;
 
         // 1. Drive root (`C:\`) or network share root (`\\server\share`).
@@ -231,6 +240,22 @@ pub fn is_path_allowed(path: &Path) -> bool {
 /// Like `is_path_allowed`, but tells you *why* a path was blocked.
 pub fn check_path(path: &Path) -> Result<(), BlockReason> {
     SafetyPolicy::for_current_system().check(path, &RealFs)
+}
+
+/// Where `path` really leads, following links. A path that doesn't exist yet
+/// (a move's destination) is resolved through its nearest existing folder:
+/// `Downloads\Documents\a.pdf`, where `Documents` is a junction into AppData,
+/// must come out as the AppData path, not as written.
+fn resolve(path: &Path, fs: &impl FileSystem) -> PathBuf {
+    let clean = lexical_clean(path);
+    for existing in clean.ancestors() {
+        if let Some(real) = fs.canonicalize(existing) {
+            // The part below the existing folder, e.g. `a.pdf`. Empty if the whole path exists.
+            let rest = clean.strip_prefix(existing).unwrap_or(Path::new(""));
+            return if rest.as_os_str().is_empty() { real } else { real.join(rest) };
+        }
+    }
+    clean // nothing on disk at all (or a fake file system in tests)
 }
 
 /// Resolve `.` and `..` without touching the disk: `C:\a\.\b\..\c` -> `C:\a\c`.

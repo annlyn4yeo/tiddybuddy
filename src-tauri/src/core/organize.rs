@@ -1,11 +1,13 @@
 //! "Tidy up": work out where everything directly inside a folder would go.
-//! - Loose files go into a folder for their type (`Images\`, `Documents\`, ...).
+//! - Loose files go into a folder for their type (`Images\`, `Documents\`, ...);
+//!   loose pictures one level deeper, by month taken (`Images\2023\04 April\`).
 //! - Each subfolder is treated as ONE item: if it's mostly one type, the whole
 //!   folder moves into that type folder (`Bali trip` -> `Images\Bali trip`).
 //!   Its contents are never taken apart. Anything unclear is left alone, with a reason.
 //!
-//! Planning only lists folders and reads metadata. It never opens a file and
-//! never changes anything on disk; the moves happen in `commands::organize`.
+//! Planning lists folders and reads metadata; the only files it opens are loose
+//! JPEG/HEIC photos, to read their "date taken" (see `photo_date`). It never
+//! changes anything on disk; the moves happen in `commands::organize`.
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -15,7 +17,7 @@ use serde::Serialize;
 use walkdir::WalkDir;
 
 use crate::core::categories::{FOLDER_NAMES, category_of};
-use crate::core::win;
+use crate::core::{photo_date, win};
 
 /// A subfolder counts as "mostly one type" at this share of its files (80%).
 const MOSTLY_PERCENT: u64 = 80;
@@ -80,6 +82,8 @@ pub fn plan_by_type(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> io::
 
     let mut moves = Vec::new();
     let mut skipped = Vec::new();
+    let mut whole_folders = Vec::new(); // (source, name, type): named after the loop
+    let mut year_folders = HashSet::new(); // `Images\2023`, ... that loose photos will need
     for entry in entries {
         // Links (to files or folders) are neither: not following them is the safe choice.
         let file_type = entry.file_type()?;
@@ -114,20 +118,37 @@ pub fn plan_by_type(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> io::
         };
 
         match verdict {
+            Verdict::Move(category) if file_type.is_dir() => whole_folders.push((source, name, category)),
             Verdict::Move(category) => {
-                let is_folder = file_type.is_dir();
-                let dest = free_name(&root.join(category), &name, is_folder);
+                let mut folder = root.join(category);
+                if category == "Images"
+                    && let Some(month) = photo_date::month_folder(&source, meta.modified().ok())
+                {
+                    folder.push(month);
+                    year_folders.extend(folder.parent().map(Path::to_path_buf));
+                }
+                let dest = free_name(&folder, &name, false, &year_folders);
                 moves.push(PlannedMove {
                     source: source.display().to_string(),
                     dest: dest.display().to_string(),
                     category,
-                    is_folder,
+                    is_folder: false,
                 });
             }
             Verdict::LeaveAlone(reason) => skip(reason),
             Verdict::Ignore => {}
         }
     }
+
+    // Whole folders are named last, so one called "2023" becomes `Images\2023 (2)`
+    // instead of taking the year folder the loose photos go into. Listed first.
+    let folder_moves = whole_folders.into_iter().map(|(source, name, category)| PlannedMove {
+        dest: free_name(&root.join(category), &name, true, &year_folders).display().to_string(),
+        source: source.display().to_string(),
+        category,
+        is_folder: true,
+    });
+    let moves = folder_moves.chain(moves).collect();
     Ok(OrganizePlan { root: root.display().to_string(), moves, skipped })
 }
 
@@ -210,10 +231,10 @@ fn classify_folder(
     }
 }
 
-/// `folder\name`, or a numbered name if that one is taken:
-/// `beach (2).jpg` for a file, `Bali trip (2)` for a folder.
-fn free_name(folder: &Path, name: &str, is_folder: bool) -> PathBuf {
-    let taken = |p: &Path| p.try_exists().unwrap_or(true); // can't tell = treat as taken
+/// `folder\name`, or a numbered name if that one is taken (on disk, or `reserved`
+/// for a folder this plan will create): `beach (2).jpg` / `Bali trip (2)`.
+fn free_name(folder: &Path, name: &str, is_folder: bool, reserved: &HashSet<PathBuf>) -> PathBuf {
+    let taken = |p: &Path| reserved.contains(p) || p.try_exists().unwrap_or(true); // can't tell = taken
     let first = folder.join(name);
     if !taken(&first) {
         return first;
@@ -242,20 +263,30 @@ mod tests {
         std::process::Command::new("attrib").args(["+h", "+s"]).arg(path).status().unwrap();
     }
 
+    /// A picture (without EXIF) whose Date modified is 12 April 2023.
+    fn april_2023_picture(path: &Path, text: &str) {
+        use std::time::{Duration, UNIX_EPOCH};
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_681_300_000)).unwrap();
+    }
+
     #[test]
     fn plans_loose_files_by_type() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        for name in ["beach.jpg", "report.pdf", "song.mp3", "unknown.xyz", "~$draft.docx"] {
+        for name in ["report.pdf", "song.mp3", "unknown.xyz", "~$draft.docx"] {
             fs::write(root.join(name), "x").unwrap();
         }
+        april_2023_picture(&root.join("beach.jpg"), "x");
         let hidden = root.join("secret.txt");
         fs::write(&hidden, "x").unwrap();
         hide(&hidden);
 
         let plan = plan(root);
         let moved: Vec<_> = plan.moves.iter().map(|m| (m.category, m.dest.as_str())).collect();
-        let img = root.join(r"Images\beach.jpg").display().to_string();
+        let img = root.join(r"Images\2023\04 April\beach.jpg").display().to_string();
         let doc = root.join(r"Documents\report.pdf").display().to_string();
         let aud = root.join(r"Audio\song.mp3").display().to_string();
         assert_eq!(moved, [("Images", img.as_str()), ("Documents", doc.as_str()), ("Audio", aud.as_str())]);
@@ -271,17 +302,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join(r"Images\Bali trip")).unwrap();
-        fs::write(root.join(r"Images\beach.jpg"), "old").unwrap();
-        fs::write(root.join(r"Images\beach (2).jpg"), "old").unwrap();
-        fs::write(root.join("beach.jpg"), "new").unwrap();
+        april_2023_picture(&root.join(r"Images\2023\04 April\beach.jpg"), "old");
+        april_2023_picture(&root.join(r"Images\2023\04 April\beach (2).jpg"), "old");
+        april_2023_picture(&root.join("beach.jpg"), "new");
         fs::create_dir(root.join("Bali trip")).unwrap();
         fs::write(root.join(r"Bali trip\a.jpg"), "x").unwrap();
 
         let plan = plan(root);
         let dests: Vec<_> = plan.moves.iter().map(|m| m.dest.clone()).collect();
-        let folder = root.join(r"Images\Bali trip (2)").display().to_string();
-        let file = root.join(r"Images\beach (3).jpg").display().to_string();
-        assert_eq!(dests, [folder, file]);
+        let expected = [r"Images\Bali trip (2)", r"Images\2023\04 April\beach (3).jpg"];
+        assert_eq!(dests, expected.map(|rel| root.join(rel).display().to_string()));
+    }
+
+    #[test]
+    fn album_named_like_a_year_folder_keeps_its_own_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        april_2023_picture(&root.join("snow.jpg"), "x"); // needs Images\2023, not there yet
+        fs::create_dir(root.join("2023")).unwrap();
+        fs::write(root.join(r"2023\b.jpg"), "x").unwrap();
+
+        let plan = plan(root);
+        let dests: Vec<_> = plan.moves.iter().map(|m| m.dest.clone()).collect();
+        let expected = [r"Images\2023 (2)", r"Images\2023\04 April\snow.jpg"];
+        assert_eq!(dests, expected.map(|rel| root.join(rel).display().to_string()));
     }
 
     /// Every kind of subfolder from the design table in PLAN.md (phase 3).

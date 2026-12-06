@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
-import { OrganizePanel } from "../components/OrganizePanel";
+import { OrganizePanel, type TidyRun, UndoLastRun } from "../components/OrganizePanel";
 import { cancelScan, desktopDir, downloadDir, pickFolder, scanFolder, toAppError } from "../lib/commands";
 import type { AppError } from "../types/app";
 import type { FolderSummary } from "../types/scan";
@@ -13,6 +13,8 @@ type ScanState =
 
 export function ScanPage() {
   const [state, setState] = useState<ScanState>({ status: "idle" });
+  // Kept here, outside the scan results, so a new scan doesn't lose the Undo button.
+  const [lastRun, setLastRun] = useState<TidyRun | null>(null);
 
   /** `getPath` resolves to the folder to scan, or null if the user cancelled. */
   async function scan(getPath: () => Promise<string | null>) {
@@ -69,6 +71,8 @@ export function ScanPage() {
         ))}
       </div>
 
+      {lastRun && <UndoLastRun key={lastRun.runId} run={lastRun} />}
+
       {state.status === "scanning" && (
         <div className="flex items-center gap-3 text-sm text-zinc-500">
           <p className="min-w-0 flex-1 truncate" aria-live="polite">
@@ -82,7 +86,7 @@ export function ScanPage() {
       {state.status === "done" && (
         <>
           <FolderSummaryCard summary={state.summary} />
-          <OrganizePanel key={state.summary.path} folder={state.summary.path} />
+          <OrganizePanel key={state.summary.path} folder={state.summary.path} onTidied={setLastRun} />
         </>
       )}
       {state.status === "error" && <ErrorBox error={state.error} />}

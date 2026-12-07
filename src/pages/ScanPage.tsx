@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DuplicatesPanel } from "../components/DuplicatesPanel";
 import { FolderSummaryCard } from "../components/FolderSummaryCard";
 import { OrganizePanel, type TidyRun, UndoRun } from "../components/OrganizePanel";
 import { cancelScan, desktopDir, downloadDir, pickFolder, scanFolder, toAppError } from "../lib/commands";
@@ -87,6 +88,7 @@ export function ScanPage() {
         <>
           <FolderSummaryCard summary={state.summary} />
           <OrganizePanel key={state.summary.path} folder={state.summary.path} onTidied={setLastRun} />
+          <DuplicatesPanel key={`dupes ${state.summary.path}`} folder={state.summary.path} onDone={setLastRun} />
         </>
       )}
       {state.status === "error" && <ErrorBox error={state.error} />}

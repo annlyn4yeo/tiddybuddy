@@ -8,6 +8,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
+import type { DuplicatePlan } from "../types/duplicates";
 import type { OrganizePlan, RunResult, RunSummary, UndoResult } from "../types/organize";
 import type { FolderSummary } from "../types/scan";
 
@@ -48,6 +49,16 @@ export function organize(root: string, approved: string[]): Promise<RunResult> {
 /** Puts every file of a run back where it was. */
 export function undoRun(runId: string): Promise<UndoResult> {
   return invoke<UndoResult>("undo_run", { runId });
+}
+
+/** Preview of the duplicate finder: groups of identical files. Changes nothing. */
+export function findDuplicates(path: string): Promise<DuplicatePlan> {
+  return invoke<DuplicatePlan>("find_duplicates", { path });
+}
+
+/** Sends the approved extra copies to the Recycle Bin. Logged, so it can be undone. */
+export function trashDuplicates(root: string, approved: string[]): Promise<RunResult> {
+  return invoke<RunResult>("trash_duplicates", { root, approved });
 }
 
 /** Every past tidy-up, newest first. */

@@ -34,6 +34,8 @@ pub fn run() {
             commands::organize::organize,
             commands::organize::undo_run,
             commands::organize::list_runs,
+            commands::duplicates::find_duplicates,
+            commands::duplicates::trash_duplicates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

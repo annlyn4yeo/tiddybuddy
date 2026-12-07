@@ -37,6 +37,8 @@ export interface RunResult {
 /** One past tidy-up, for the History page. */
 export interface RunSummary {
   runId: string;
+  /** "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin). */
+  kind: string;
   /** The folder that was tidied. */
   folder: string;
   /** When it ran: UTC, ISO 8601. */

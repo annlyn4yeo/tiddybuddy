@@ -1,7 +1,8 @@
 //! Organize by type: preview it (`plan_organize`), do it (`organize`), take it
-//! back (`undo_run`). Every move goes through `logged_moves`, which is
+//! back (`undo_run`). Every change goes through `logged_ops`, which is
 //! where the safety rules live: path check on both ends, a `pending` row in the
-//! undo log, the move itself, then `done` or `failed`.
+//! undo log, the change itself, then `done` or `failed`. The duplicate finder
+//! (`commands::duplicates`) uses the same `logged_ops` and Undo.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -12,7 +13,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::core::organize::{OrganizePlan, plan_by_type};
-use crate::core::win::move_no_replace;
+use crate::core::win::{has_recycle_bin, move_no_replace};
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::safety::{self, CachedFs, RealFs, SafetyPolicy};
@@ -73,6 +74,8 @@ pub async fn undo_run(app: AppHandle, run_id: String) -> AppResult<UndoResult> {
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
     pub run_id: String,
+    /// "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin).
+    pub kind: String,
     /// The folder that was tidied.
     pub folder: String,
     /// When it ran: UTC, ISO 8601.
@@ -95,7 +98,7 @@ pub async fn list_runs(app: AppHandle) -> AppResult<Vec<RunSummary>> {
 }
 
 /// Run disk work on a background thread so the window doesn't freeze.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| AppError::Other(format!("background task crashed: {e}")))?
@@ -116,7 +119,7 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
     let approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
     let moves: Vec<_> = plan(root)?.moves.into_iter().filter(|m| approved.contains(m.source.as_str())).collect();
     let policy = SafetyPolicy::for_current_system();
-    let run_id = format!("run-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos());
+    let run_id = new_run_id();
 
     // Folders that don't exist yet (`Images`, `Images\2023`, `Images\2023\04 April`):
     // log each one, then create it. Sorted, so a parent comes before its children.
@@ -134,41 +137,63 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
         std::fs::create_dir(&folder)?;
     }
 
-    let pairs: Vec<(String, String)> = moves.into_iter().map(|m| (m.source, m.dest)).collect();
-    let outcomes = logged_moves(conn, &policy, &run_id, &pairs)?;
+    let ops: Vec<Op> = moves.into_iter().map(|m| Op::Move(m.source, m.dest)).collect();
+    finish_run(conn, &policy, run_id, "tidy", root, &ops)
+}
+
+/// Record the run (for History), do its changes through `logged_ops`, and report.
+pub(crate) fn finish_run(
+    conn: &Connection,
+    policy: &SafetyPolicy,
+    run_id: String,
+    kind: &str,
+    root: &Path,
+    ops: &[Op],
+) -> AppResult<RunResult> {
+    conn.execute(
+        "INSERT INTO runs (run_id, kind, root) VALUES (?1, ?2, ?3)",
+        params![run_id, kind, root.display().to_string()],
+    )?;
+    let outcomes = logged_ops(conn, policy, &run_id, ops)?;
     // A new folder whose files all failed to move (in use, say) is still empty: don't leave it behind.
-    remove_empty_created_folders(conn, &policy, &run_id)?;
+    remove_empty_created_folders(conn, policy, &run_id)?;
     let mut result = RunResult { run_id, moved: 0, failed: Vec::new() };
-    for ((source, _), outcome) in pairs.into_iter().zip(outcomes) {
+    for (op, outcome) in ops.iter().zip(outcomes) {
         match outcome {
             Ok(()) => result.moved += 1,
-            Err(reason) => result.failed.push(FailedMove { path: source, reason }),
+            Err(reason) => result.failed.push(FailedMove { path: op.log_row().0, reason }),
         }
     }
     Ok(result)
 }
 
+/// New id for a run: the time in nanoseconds, so they sort by age.
+pub(crate) fn new_run_id() -> String {
+    format!("run-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos())
+}
+
 /// The runs in the undo log (not Undo's own moves back), newest first. A run
-/// counts once at least one of its moves happened. Its folder is the parent of
-/// any moved item: they all came from directly inside the folder that was tidied.
+/// counts once at least one of its changes happened. Runs from before the `runs`
+/// table have no row there: they were tidy-ups of their moved items' parent folder.
 fn runs(conn: &Connection) -> AppResult<Vec<RunSummary>> {
-    let rows: Vec<(String, String, String, i64, i64)> = conn
+    let rows: Vec<(String, String, String, Option<String>, Option<String>, i64, i64)> = conn
         .prepare(
-            "SELECT run_id, MIN(timestamp), MIN(source_path),
-                    SUM(status IN ('done', 'pending')), SUM(status = 'undone')
-             FROM operations
-             WHERE action = 'move' AND run_id NOT LIKE '%-undo'
-             GROUP BY run_id
-             HAVING SUM(status != 'failed') > 0
-             ORDER BY MIN(id) DESC",
+            "SELECT o.run_id, MIN(o.timestamp), MIN(o.source_path), r.kind, r.root,
+                    SUM(o.status IN ('done', 'pending')), SUM(o.status = 'undone')
+             FROM operations o LEFT JOIN runs r ON r.run_id = o.run_id
+             WHERE o.action IN ('move', 'trash') AND o.run_id NOT LIKE '%-undo'
+             GROUP BY o.run_id
+             HAVING SUM(o.status != 'failed') > 0
+             ORDER BY MIN(o.id) DESC",
         )?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows
         .into_iter()
-        .map(|(run_id, started, source, moved, put_back)| RunSummary {
+        .map(|(run_id, started, source, kind, root, moved, put_back)| RunSummary {
             run_id,
-            folder: Path::new(&source).parent().map(|p| p.display().to_string()).unwrap_or(source),
+            kind: kind.unwrap_or_else(|| "tidy".into()),
+            folder: root.unwrap_or_else(|| Path::new(&source).parent().map_or(source.clone(), |p| p.display().to_string())),
             started,
             moved,
             put_back,
@@ -176,41 +201,70 @@ fn runs(conn: &Connection) -> AppResult<Vec<RunSummary>> {
         .collect())
 }
 
-fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
+pub(crate) fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
     let policy = SafetyPolicy::for_current_system();
     // Newest first, so the folder ends up exactly as it was. `pending` too: if
-    // the app died mid-run, some of those files moved.
-    let rows: Vec<(i64, String, String, String)> = conn
+    // the app died mid-run, some of those changes happened.
+    // `dest_path` is empty (NULL) for a file sent to the Recycle Bin.
+    let rows: Vec<(i64, String, Option<String>, String)> = conn
         .prepare(
             "SELECT id, source_path, dest_path, status FROM operations
-             WHERE run_id = ?1 AND action = 'move' AND status IN ('done', 'pending') ORDER BY id DESC",
+             WHERE run_id = ?1 AND action IN ('move', 'trash') AND status IN ('done', 'pending') ORDER BY id DESC",
         )?
         .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
-    // A `pending` file still where it started, with nothing at its destination,
-    // never moved (the app stopped first). Settle it as `failed` instead of
-    // reporting "no longer there" on every undo. Unsure (can't tell) = try the undo.
+    // A `pending` file still where it started (and, for a move, with nothing at
+    // its destination) never moved: the app stopped first. Settle it as `failed`
+    // instead of reporting it on every undo. Unsure (can't tell) = try the undo.
     let is_there = |p: &str| Path::new(p).try_exists().ok();
     let (never_moved, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(_, source, dest, status)| {
-        status == "pending" && is_there(source) == Some(true) && is_there(dest) == Some(false)
+        status == "pending"
+            && is_there(source) == Some(true)
+            && dest.as_deref().is_none_or(|dest| is_there(dest) == Some(false))
     });
 
-    let back: Vec<(String, String)> = rows.iter().map(|(_, source, dest, _)| (dest.clone(), source.clone())).collect();
-    let outcomes = logged_moves(conn, &policy, &format!("{run_id}-undo"), &back)?; // the moves back are logged too
-
+    // Recycled files come back from the Recycle Bin: look them up there once.
+    let bin = if rows.iter().any(|(_, _, dest, _)| dest.is_none()) {
+        trash::os_limited::list().map_err(|e| AppError::Other(why_trash(&e)))?
+    } else {
+        Vec::new()
+    };
     let mut result = UndoResult { restored: 0, failed: Vec::new() };
+    let (mut ops, mut op_rows) = (Vec::new(), Vec::new()); // the change, and (row id, path to report)
+    for (id, source, dest, _) in rows {
+        match dest {
+            Some(dest) => {
+                ops.push(Op::Move(dest.clone(), source));
+                op_rows.push((id, dest));
+            }
+            // The latest one, if a file of that name was recycled more than once.
+            None => match bin
+                .iter()
+                .filter(|item| item.original_path().as_os_str().eq_ignore_ascii_case(&source))
+                .max_by_key(|item| item.time_deleted)
+            {
+                Some(item) => {
+                    ops.push(Op::Restore(item.clone()));
+                    op_rows.push((id, source));
+                }
+                None => result.failed.push(FailedMove { path: source, reason: "no longer in the Recycle Bin".into() }),
+            },
+        }
+    }
+    let outcomes = logged_ops(conn, &policy, &format!("{run_id}-undo"), &ops)?; // the way back is logged too
+
     let tx = conn.unchecked_transaction()?;
     for (id, ..) in never_moved {
         tx.execute("UPDATE operations SET status = 'failed' WHERE id = ?1", [id])?;
     }
-    for ((id, _, dest, _), outcome) in rows.into_iter().zip(outcomes) {
+    for ((id, path), outcome) in op_rows.into_iter().zip(outcomes) {
         match outcome {
             Ok(()) => {
                 tx.execute("UPDATE operations SET status = 'undone' WHERE id = ?1", [id])?;
                 result.restored += 1;
             }
-            Err(reason) => result.failed.push(FailedMove { path: dest, reason }),
+            Err(reason) => result.failed.push(FailedMove { path, reason }),
         }
     }
     tx.commit()?;
@@ -235,46 +289,113 @@ fn remove_empty_created_folders(conn: &Connection, policy: &SafetyPolicy, run_id
     Ok(())
 }
 
-/// Move each `(from, to)` pair, by the rules:
-/// 1. full safety check on both ends (a blocked pair is reported, never touched);
-/// 2. ONE save writes a `pending` row for every move, so the whole batch is in
+/// One change on disk. Every one goes through `logged_ops`.
+pub(crate) enum Op {
+    /// Move `from` to `to`, never replacing anything.
+    Move(String, String),
+    /// Send a file to the Recycle Bin (never deleted for good: rule 1).
+    Trash(String),
+    /// Put a Recycle Bin item back where it came from (Undo of `Trash`).
+    Restore(trash::TrashItem),
+}
+
+impl Op {
+    /// Safety check (rule 4) before anything is logged or touched.
+    fn check(&self, policy: &SafetyPolicy, fs: &CachedFs) -> Result<(), String> {
+        let check = |p: &str| policy.check(Path::new(p), fs).map_err(|blocked| blocked.to_string());
+        match self {
+            Op::Move(from, to) => check(from).and_then(|()| check(to)),
+            Op::Trash(path) => {
+                check(path)?;
+                if has_recycle_bin(Path::new(path)) {
+                    Ok(())
+                } else {
+                    Err("not on this PC's own drive, so it can't go to the Recycle Bin".into())
+                }
+            }
+            // It sits inside the Recycle Bin, which the safety rules block on
+            // purpose; only the place it goes back to is checked.
+            Op::Restore(item) => check(&item.original_path().display().to_string()),
+        }
+    }
+
+    /// What the undo log records: source, destination (none for the Recycle Bin), action.
+    fn log_row(&self) -> (String, Option<String>, &'static str) {
+        match self {
+            Op::Move(from, to) => (from.clone(), Some(to.clone()), "move"),
+            Op::Trash(path) => (path.clone(), None, "trash"),
+            Op::Restore(item) => {
+                (item.id.to_string_lossy().into_owned(), Some(item.original_path().display().to_string()), "move")
+            }
+        }
+    }
+
+    fn run(&self) -> Result<(), String> {
+        match self {
+            Op::Move(from, to) => move_no_replace(Path::new(from), Path::new(to)).map_err(|e| why(&e)),
+            Op::Trash(path) => trash::delete(path).map_err(|e| why_trash(&e)),
+            // Refuses (RestoreCollision) if something is already at the original place.
+            Op::Restore(item) => trash::os_limited::restore_all([item.clone()]).map_err(|e| why_trash(&e)),
+        }
+    }
+}
+
+/// Do each change, by the rules:
+/// 1. safety check (a blocked one is reported, never touched);
+/// 2. ONE save writes a `pending` row for every change, so the whole batch is in
 ///    the undo log on disk before any file is touched;
-/// 3. the moves; 4. ONE save marks each row `done` or `failed`.
+/// 3. the changes; 4. ONE save marks each row `done` or `failed`.
 /// One save per step instead of two per file: that took 1.9 ms per file.
 /// Outer error = stop (the undo log failed). Inner = this file's reason to show.
-fn logged_moves(
+pub(crate) fn logged_ops(
     conn: &Connection,
     policy: &SafetyPolicy,
     run_id: &str,
-    pairs: &[(String, String)],
+    ops: &[Op],
 ) -> AppResult<Vec<Result<(), String>>> {
     let fs = CachedFs::default();
-    let mut outcomes: Vec<Result<(), String>> = pairs
-        .iter()
-        .map(|(from, to)| {
-            policy.check(Path::new(from), &fs).and_then(|()| policy.check(Path::new(to), &fs))
-                .map_err(|blocked| blocked.to_string())
-        })
-        .collect();
+    let mut outcomes: Vec<Result<(), String>> = ops.iter().map(|op| op.check(policy, &fs)).collect();
 
     // `unchecked_transaction` = a transaction on a shared `&Connection`; fine
     // because the database mutex already gives us the connection to ourselves.
     let tx = conn.unchecked_transaction()?;
-    let mut ids = vec![None; pairs.len()];
-    for (i, (from, to)) in pairs.iter().enumerate() {
+    let mut ids = vec![None; ops.len()];
+    for (i, op) in ops.iter().enumerate() {
         if outcomes[i].is_ok() {
+            let (source, dest, action) = op.log_row();
             tx.execute(
-                "INSERT INTO operations (run_id, source_path, dest_path, action) VALUES (?1, ?2, ?3, 'move')",
-                params![run_id, from, to],
+                "INSERT INTO operations (run_id, source_path, dest_path, action) VALUES (?1, ?2, ?3, ?4)",
+                params![run_id, source, dest, action],
             )?;
             ids[i] = Some(tx.last_insert_rowid());
         }
     }
     tx.commit()?;
 
-    for (i, (from, to)) in pairs.iter().enumerate() {
+    // Recycle Bin: one Windows request for all the files (one by one took 30 ms
+    // each). Its errors don't say which files failed, so each one is checked below.
+    let to_trash: Vec<&str> = ops
+        .iter()
+        .zip(&ids)
+        .filter_map(|(op, id)| match (op, id) {
+            (Op::Trash(path), Some(_)) => Some(path.as_str()),
+            _ => None,
+        })
+        .collect();
+    if !to_trash.is_empty() {
+        let _ = trash::delete_all(&to_trash);
+    }
+
+    for (i, op) in ops.iter().enumerate() {
         if ids[i].is_some() {
-            outcomes[i] = move_no_replace(Path::new(from), Path::new(to)).map_err(|e| why(&e));
+            outcomes[i] = match op {
+                // Gone = recycled (the library never deletes for good, and has_recycle_bin
+                // was checked). Still there: try it alone, which gives Windows' reason.
+                Op::Trash(path) if Path::new(path).try_exists().ok() == Some(false) => Ok(()),
+                // shortcut: restores go one by one (~20 ms each); batch them like the
+                // Recycle Bin above if undoing thousands of duplicates gets common.
+                op => op.run(),
+            };
         }
     }
 
@@ -298,6 +419,24 @@ fn why(e: &std::io::Error) -> String {
         Some(80 | 183) => "a file with that name is already there".into(),
         Some(2 | 3) => "no longer there".into(),
         _ => e.to_string(),
+    }
+}
+
+/// Recycle Bin errors -> the same plain words.
+fn why_trash(e: &trash::Error) -> String {
+    match e {
+        trash::Error::RestoreCollision { .. } => "a file with that name is already there".into(),
+        // 0x8007xxxx = an ordinary Windows error code xxxx, wrapped by the shell.
+        trash::Error::Os { code, .. } if (*code as u32) >> 16 == 0x8007 => {
+            why(&std::io::Error::from_raw_os_error(code & 0xFFFF))
+        }
+        // The shell's own "copy engine" codes for the same two situations.
+        trash::Error::Os { code, description } => match *code as u32 {
+            0x8027_0027 | 0x8027_0028 => why(&std::io::Error::from_raw_os_error(32)), // sharing violation
+            0x8027_0021 | 0x8027_0022 => why(&std::io::Error::from_raw_os_error(5)), // access denied
+            _ => description.clone(),
+        },
+        other => other.to_string(),
     }
 }
 
@@ -381,6 +520,7 @@ mod tests {
         assert!(unticked.exists() && locked.exists() && locked_inside.exists());
 
         let summary = |moved, put_back| RunSummary {
+            kind: "tidy".into(),
             run_id: run.run_id.clone(),
             folder: root.display().to_string(),
             started: runs(&conn).unwrap()[0].started.clone(),

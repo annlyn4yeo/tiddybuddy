@@ -67,6 +67,29 @@ pub fn move_no_replace(_from: &std::path::Path, _to: &std::path::Path) -> std::i
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Windows only"))
 }
 
+/// True when `path` is on one of this PC's own internal drives. Network drives
+/// and USB sticks may have no Recycle Bin, and Windows would then delete a file
+/// for good instead of recycling it. Rule 1 says never, so we don't try there.
+#[cfg(windows)]
+pub fn has_recycle_bin(path: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    const DRIVE_FIXED: u32 = 3; // GetDriveTypeW's "fixed disk" answer
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return false };
+    let letter = match prefix.kind() {
+        Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => letter as char,
+        _ => return false, // \\server\share: a network folder
+    };
+    let root: Vec<u16> = format!("{letter}:\\").encode_utf16().chain([0]).collect();
+    // SAFETY: a valid, NUL-terminated UTF-16 string that outlives the call.
+    unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
+}
+
+#[cfg(not(windows))]
+pub fn has_recycle_bin(_path: &std::path::Path) -> bool {
+    false
+}
+
 /// The path as NUL-terminated UTF-16 with the `\\?\` prefix, which lifts the
 /// 260-character limit for Win32 calls (std does the same internally).
 /// Expects a full, clean path (no `..`, backslashes), which is what we pass.
@@ -94,6 +117,13 @@ fn verbatim_wide(path: &std::path::Path) -> Vec<u16> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn recycle_bin_only_on_internal_drives() {
+        assert!(has_recycle_bin(tempfile::tempdir().unwrap().path()), "the temp folder is on C:");
+        assert!(!has_recycle_bin(std::path::Path::new(r"\\server\share\a.txt")));
+        assert!(!has_recycle_bin(std::path::Path::new(r"relative\a.txt")));
+    }
 
     #[test]
     fn move_never_overwrites() {

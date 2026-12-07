@@ -50,6 +50,15 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_created_folders_run_id ON created_folders (run_id);
     "#,
+    // 3: what each run was, for the History page. Runs from before this have
+    // no row: they were all "tidy" runs of their moved items' parent folder.
+    r#"
+    CREATE TABLE runs (
+        run_id TEXT PRIMARY KEY,
+        kind   TEXT NOT NULL CHECK (kind IN ('tidy', 'duplicates')),
+        root   TEXT NOT NULL               -- the folder the user chose
+    );
+    "#,
 ];
 
 /// Open (creating if needed) the database file in `data_dir` and bring its

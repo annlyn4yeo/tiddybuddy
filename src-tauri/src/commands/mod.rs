@@ -8,6 +8,7 @@
 pub mod app;
 pub mod scan;
 pub mod organize;
+pub mod duplicates;
 
 #[cfg(test)]
 pub mod test_support {

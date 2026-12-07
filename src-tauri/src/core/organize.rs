@@ -109,7 +109,7 @@ pub fn plan_by_type(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> io::
         } else if name.starts_with("~$") {
             Verdict::LeaveAlone("Office temporary file")
         } else if is_saved_web_page(&name, &folder_names) {
-            Verdict::LeaveAlone("part of a saved web page")
+            Verdict::LeaveAlone(WEB_PAGE)
         } else {
             match category_of(&source) {
                 "Other" => Verdict::LeaveAlone("unknown type"),
@@ -153,7 +153,7 @@ pub fn plan_by_type(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> io::
 }
 
 /// `page.html` / `page.htm` whose `page_files` folder sits next to it.
-fn is_saved_web_page(file_name: &str, folder_names: &HashSet<String>) -> bool {
+pub(crate) fn is_saved_web_page(file_name: &str, folder_names: &HashSet<String>) -> bool {
     let lower = file_name.to_lowercase();
     let stem = lower.strip_suffix(".html").or_else(|| lower.strip_suffix(".htm"));
     stem.is_some_and(|stem| folder_names.contains(&format!("{stem}_files")))
@@ -172,15 +172,42 @@ fn classify_folder(
         return Verdict::Ignore;
     }
     if lower.ends_with(".app") {
-        return Verdict::LeaveAlone("looks like a program");
+        return Verdict::LeaveAlone(PROGRAM);
     }
     if let Some(stem) = lower.strip_suffix("_files")
         && (file_names.contains(&format!("{stem}.html")) || file_names.contains(&format!("{stem}.htm")))
     {
-        return Verdict::LeaveAlone("part of a saved web page");
+        return Verdict::LeaveAlone(WEB_PAGE);
     }
+    inspect_contents(folder, folder_allowed)
+}
+
+const PROGRAM: &str = "looks like a program";
+const WEB_PAGE: &str = "part of a saved web page";
+const PROTECTED: &str = "protected folder (code project, AppData, ...)";
+const CONTAINS_PROTECTED: &str = "contains a code project or protected folder";
+const UNREADABLE: &str = "couldn't read everything inside";
+
+/// For the duplicate finder: a direct subfolder whose files must not be touched
+/// one by one (removing a "duplicate" from a program or a saved web page breaks it),
+/// or one it can't fully read. Our own type folders (`Images`, ...) are looked into.
+pub(crate) fn is_hands_off(
+    folder: &Path,
+    name: &str,
+    file_names: &HashSet<String>,
+    folder_allowed: &impl Fn(&Path) -> bool,
+) -> bool {
+    let verdict = match classify_folder(folder, name, file_names, folder_allowed) {
+        Verdict::Ignore => inspect_contents(folder, folder_allowed),
+        verdict => verdict,
+    };
+    matches!(verdict, Verdict::LeaveAlone(reason) if [PROGRAM, WEB_PAGE, PROTECTED, CONTAINS_PROTECTED, UNREADABLE].contains(&reason))
+}
+
+/// The part of `classify_folder` that looks inside: counts the types of all files.
+fn inspect_contents(folder: &Path, folder_allowed: &impl Fn(&Path) -> bool) -> Verdict {
     if !folder_allowed(folder) {
-        return Verdict::LeaveAlone("protected folder (code project, AppData, ...)");
+        return Verdict::LeaveAlone(PROTECTED);
     }
 
     let mut per_type: HashMap<&'static str, u64> = HashMap::new();
@@ -189,23 +216,23 @@ fn classify_folder(
     let mut has_non_installer = false;
     for entry in WalkDir::new(folder).min_depth(1).follow_links(false) {
         // Can't see everything inside = can't promise it's safe to move.
-        let Ok(entry) = entry else { return Verdict::LeaveAlone("couldn't read everything inside") };
+        let Ok(entry) = entry else { return Verdict::LeaveAlone(UNREADABLE) };
         if entry.file_type().is_dir() {
             if !folder_allowed(entry.path()) {
-                return Verdict::LeaveAlone("contains a code project or protected folder");
+                return Verdict::LeaveAlone(CONTAINS_PROTECTED);
             }
             continue;
         }
         if !entry.file_type().is_file() {
             continue; // a link inside: it moves along untouched
         }
-        let Ok(meta) = entry.metadata() else { return Verdict::LeaveAlone("couldn't read everything inside") };
+        let Ok(meta) = entry.metadata() else { return Verdict::LeaveAlone(UNREADABLE) };
         if win::is_hidden_or_system(&meta) {
             continue; // desktop.ini, Thumbs.db: they don't say what the folder is for
         }
         let ext = entry.path().extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if ext == "dll" {
-            return Verdict::LeaveAlone("looks like a program");
+            return Verdict::LeaveAlone(PROGRAM);
         }
         let category = category_of(entry.path());
         has_exe |= ext == "exe";
@@ -217,7 +244,7 @@ fn classify_folder(
     // A folder of setup files is just "Installers"; an .exe with other files
     // beside it is probably a program that shortcuts point into.
     if has_exe && has_non_installer {
-        return Verdict::LeaveAlone("looks like a program");
+        return Verdict::LeaveAlone(PROGRAM);
     }
     let Some((&category, &count)) = per_type.iter().max_by_key(|(_, count)| **count) else {
         return Verdict::LeaveAlone("empty");

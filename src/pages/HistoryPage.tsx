@@ -31,7 +31,7 @@ export function HistoryPage() {
           return (
             <li key={r.runId}>
               {r.moved > 0 ? (
-                <UndoRun run={{ runId: r.runId, folder: r.folder, moved: r.moved }} title={when} />
+                <UndoRun run={{ runId: r.runId, kind: r.kind, folder: r.folder, moved: r.moved }} title={when} />
               ) : (
                 <p className="rounded-lg border border-zinc-200 p-3 text-sm text-zinc-500 dark:border-zinc-800">
                   {when}: put back ({formatCount(r.putBack, "item")}) in <span className="break-all">{r.folder}</span>.

@@ -13,12 +13,14 @@ type State =
 /** A finished tidy-up that can still be undone. */
 export interface TidyRun {
   runId: string;
+  /** "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin). */
+  kind: string;
   folder: string;
   moved: number;
 }
 
-const box = "mt-5 space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800";
-const button = "rounded-lg border border-zinc-300 px-3 py-1 disabled:opacity-50 dark:border-zinc-700";
+export const box = "mt-5 space-y-3 border-t border-zinc-200 pt-4 text-sm dark:border-zinc-800";
+export const button = "rounded-lg border border-zinc-300 px-3 py-1 disabled:opacity-50 dark:border-zinc-700";
 
 // Plain on purpose: the visual design comes in the UI phase.
 // `onTidied` hands the run to the page, which keeps its Undo button even after a new scan.
@@ -108,7 +110,7 @@ export function OrganizePanel({ folder, onTidied }: { folder: string; onTidied: 
               disabled={chosen.length === 0}
               onClick={() =>
                 run("Tidying up…", () => organize(plan.root, chosen.map((m) => m.source)), (result) => {
-                  if (result.moved > 0) onTidied({ runId: result.runId, folder: plan.root, moved: result.moved });
+                  if (result.moved > 0) onTidied({ runId: result.runId, kind: "tidy", folder: plan.root, moved: result.moved });
                   return { step: "done", result };
                 })
               }
@@ -199,7 +201,11 @@ export function UndoRun({ run, title = "Last tidy-up" }: { run: TidyRun; title?:
       {state.step === "ready" && (
         <>
           <p>
-            {title}: moved {formatCount(run.moved, "item")} in <span className="break-all">{run.folder}</span>.
+            {title}:{" "}
+            {run.kind === "duplicates"
+              ? `sent ${formatCount(run.moved, "duplicate")} to the Recycle Bin from`
+              : `moved ${formatCount(run.moved, "item")} in`}{" "}
+            <span className="break-all">{run.folder}</span>.
           </p>
           {undoButton("Undo")}
         </>
@@ -222,7 +228,7 @@ export function UndoRun({ run, title = "Last tidy-up" }: { run: TidyRun; title?:
   );
 }
 
-function Skipped({ title, files }: { title: string; files: FailedMove[] }) {
+export function Skipped({ title, files }: { title: string; files: FailedMove[] }) {
   if (files.length === 0) return null;
   return (
     <details>

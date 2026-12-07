@@ -293,10 +293,10 @@ write("Downloads/VSCodeUserSetup-x64-1.85.1.exe", fakeExe(2), { mtime: "2023-12-
 write("Downloads/node-v20.11.0-x64.msi", fakeMsi(3), { mtime: "2024-01-20T10:00:00" });
 write("Downloads/movie_trailer.mp4", fakeMp4(4, 2 * 1024 * 1024), { mtime: "2022-08-08T20:00:00" }); // 2 MB
 write("Downloads/song.mp3", fakeMp3(5, 300 * 1024), { mtime: "2019-03-03T15:00:00" });
-write("Downloads/big-video.mp4.crdownload", bytes(128 * 1024, 6)); // abandoned download
-write("Downloads/Unconfirmed 482911.crdownload", bytes(4096, 7));
-write("Downloads/~WRL0001.tmp", bytes(1024, 8));
-write("Downloads/temp_1234.tmp", "", {});
+write("Downloads/big-video.mp4.crdownload", bytes(128 * 1024, 6)); // dated now: could still be downloading, so not junk
+write("Downloads/Unconfirmed 482911.crdownload", bytes(4096, 7), { mtime: "2024-03-03T09:00:00" }); // abandoned download
+write("Downloads/~WRL0001.tmp", bytes(1024, 8), { mtime: "2024-02-02T11:00:00" });
+write("Downloads/temp_1234.tmp", "", { mtime: "2023-11-11T11:00:00" });
 write("Downloads/~$draft.docx", bytes(162, 9)); // Office lock file
 emptyDir("Downloads/New folder");
 emptyDir("Downloads/New folder (2)");

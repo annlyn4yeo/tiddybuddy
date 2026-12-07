@@ -37,7 +37,7 @@ export interface RunResult {
 /** One past tidy-up, for the History page. */
 export interface RunSummary {
   runId: string;
-  /** "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin). */
+  /** "tidy" (moved into folders), "duplicates" or "junk" (sent to the Recycle Bin). */
   kind: string;
   /** The folder that was tidied. */
   folder: string;

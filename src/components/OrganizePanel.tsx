@@ -13,7 +13,7 @@ type State =
 /** A finished tidy-up that can still be undone. */
 export interface TidyRun {
   runId: string;
-  /** "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin). */
+  /** "tidy" (moved into folders), "duplicates" or "junk" (sent to the Recycle Bin). */
   kind: string;
   folder: string;
   moved: number;
@@ -204,7 +204,9 @@ export function UndoRun({ run, title = "Last tidy-up" }: { run: TidyRun; title?:
             {title}:{" "}
             {run.kind === "duplicates"
               ? `sent ${formatCount(run.moved, "duplicate")} to the Recycle Bin from`
-              : `moved ${formatCount(run.moved, "item")} in`}{" "}
+              : run.kind === "junk"
+                ? `sent ${formatCount(run.moved, "junk item")} to the Recycle Bin from`
+                : `moved ${formatCount(run.moved, "item")} in`}{" "}
             <span className="break-all">{run.folder}</span>.
           </p>
           {undoButton("Undo")}

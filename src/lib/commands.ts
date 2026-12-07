@@ -9,6 +9,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
 import type { DuplicatePlan } from "../types/duplicates";
+import type { JunkPlan } from "../types/junk";
 import type { OrganizePlan, RunResult, RunSummary, UndoResult } from "../types/organize";
 import type { FolderSummary } from "../types/scan";
 
@@ -59,6 +60,16 @@ export function findDuplicates(path: string): Promise<DuplicatePlan> {
 /** Sends the approved extra copies to the Recycle Bin. Logged, so it can be undone. */
 export function trashDuplicates(root: string, approved: string[]): Promise<RunResult> {
   return invoke<RunResult>("trash_duplicates", { root, approved });
+}
+
+/** Preview of the junk finder: old leftovers and empty folders. Changes nothing. */
+export function findJunk(path: string): Promise<JunkPlan> {
+  return invoke<JunkPlan>("find_junk", { path });
+}
+
+/** Sends the approved junk to the Recycle Bin. Logged, so it can be undone. */
+export function trashJunk(root: string, approved: string[]): Promise<RunResult> {
+  return invoke<RunResult>("trash_junk", { root, approved });
 }
 
 /** Every past tidy-up, newest first. */

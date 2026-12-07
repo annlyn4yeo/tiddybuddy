@@ -7,7 +7,7 @@ use std::path::Path;
 
 use tauri::{AppHandle, Manager};
 
-use crate::commands::organize::{FailedMove, Op, RunResult, blocking, finish_run, new_run_id};
+use crate::commands::organize::{RunResult, blocking, trash_approved};
 use crate::core::duplicates::{DuplicatePlan, find_duplicates as find};
 use crate::db::Db;
 use crate::error::AppResult;
@@ -38,23 +38,11 @@ fn plan(root: &Path) -> AppResult<DuplicatePlan> {
 }
 
 fn run_trash(conn: &rusqlite::Connection, root: &Path, approved: &[String]) -> AppResult<RunResult> {
-    // Trust boundary: the UI only chooses WHICH extra copies go. We compare the
-    // files again here, so a file that changed since the preview is no longer a
-    // duplicate and stays, and the copy kept from each group is never among them.
-    let approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
+    // The files are compared again here, so a file that changed since the preview
+    // is no longer a duplicate and stays, and the copy kept from each group never goes.
     let plan = plan(root)?;
     let extras: HashSet<String> = plan.groups.into_iter().flat_map(|group| group.extras).collect();
-    let ops: Vec<Op> = extras.iter().filter(|extra| approved.contains(extra.as_str())).cloned().map(Op::Trash).collect();
-    let policy = SafetyPolicy::for_current_system();
-    let mut result = finish_run(conn, &policy, new_run_id(), "duplicates", Path::new(&plan.root), &ops)?;
-    // Ticked, but not confirmed as a duplicate this time: say so rather than skip it silently.
-    let mut stays: Vec<&str> = approved.into_iter().filter(|path| !extras.contains(*path)).collect();
-    stays.sort();
-    result.failed.extend(stays.into_iter().map(|path| FailedMove {
-        path: path.to_string(),
-        reason: "stays: it changed since the preview, or couldn't be read".into(),
-    }));
-    Ok(result)
+    trash_approved(conn, "duplicates", Path::new(&plan.root), extras, approved)
 }
 
 #[cfg(test)]
@@ -80,7 +68,7 @@ mod tests {
     }
 
     use super::*;
-    use crate::commands::organize::run_undo;
+    use crate::commands::organize::{new_run_id, run_undo};
     use crate::commands::test_support::{lock_playground, playground_tempdir};
     use crate::db;
     use std::fs;

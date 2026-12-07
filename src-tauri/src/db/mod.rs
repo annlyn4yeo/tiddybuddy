@@ -59,6 +59,18 @@ const MIGRATIONS: &[&str] = &[
         root   TEXT NOT NULL               -- the folder the user chose
     );
     "#,
+    // 4: a new run kind, 'junk'. SQLite can't change a CHECK in place, so the
+    // table is copied into a new one (inside the migration's transaction).
+    r#"
+    CREATE TABLE runs_new (
+        run_id TEXT PRIMARY KEY,
+        kind   TEXT NOT NULL CHECK (kind IN ('tidy', 'duplicates', 'junk')),
+        root   TEXT NOT NULL
+    );
+    INSERT INTO runs_new (run_id, kind, root) SELECT run_id, kind, root FROM runs;
+    DROP TABLE runs;
+    ALTER TABLE runs_new RENAME TO runs;
+    "#,
 ];
 
 /// Open (creating if needed) the database file in `data_dir` and bring its

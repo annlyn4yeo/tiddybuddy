@@ -1,8 +1,8 @@
 //! Organize by type: preview it (`plan_organize`), do it (`organize`), take it
 //! back (`undo_run`). Every change goes through `logged_ops`, which is
 //! where the safety rules live: path check on both ends, a `pending` row in the
-//! undo log, the change itself, then `done` or `failed`. The duplicate finder
-//! (`commands::duplicates`) uses the same `logged_ops` and Undo.
+//! undo log, the change itself, then `done` or `failed`. The duplicate
+//! and junk finders (`commands::duplicates`, `commands::junk`) use the same `logged_ops` and Undo.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -74,7 +74,7 @@ pub async fn undo_run(app: AppHandle, run_id: String) -> AppResult<UndoResult> {
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
     pub run_id: String,
-    /// "tidy" (moved into folders) or "duplicates" (extra copies to the Recycle Bin).
+    /// "tidy" (moved into folders), "duplicates" or "junk" (items sent to the Recycle Bin).
     pub kind: String,
     /// The folder that was tidied.
     pub folder: String,
@@ -164,6 +164,30 @@ pub(crate) fn finish_run(
             Err(reason) => result.failed.push(FailedMove { path: op.log_row().0, reason }),
         }
     }
+    Ok(result)
+}
+
+/// Send to the Recycle Bin the items the user ticked (`approved`) that a fresh
+/// plan (`planned`, made just now) still lists. Ticked items the fresh plan no
+/// longer lists stay, and are reported. Used by the duplicate and junk finders.
+pub(crate) fn trash_approved(
+    conn: &Connection,
+    kind: &str,
+    root: &Path,
+    planned: HashSet<String>,
+    approved: &[String],
+) -> AppResult<RunResult> {
+    // Trust boundary: the UI only chooses WHICH planned items go, never adds one.
+    let approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
+    let ops: Vec<Op> = planned.iter().filter(|p| approved.contains(p.as_str())).cloned().map(Op::Trash).collect();
+    let policy = SafetyPolicy::for_current_system();
+    let mut result = finish_run(conn, &policy, new_run_id(), kind, root, &ops)?;
+    let mut stays: Vec<&str> = approved.into_iter().filter(|path| !planned.contains(*path)).collect();
+    stays.sort();
+    result.failed.extend(stays.into_iter().map(|path| FailedMove {
+        path: path.to_string(),
+        reason: "stays: it changed since the preview, or couldn't be read".into(),
+    }));
     Ok(result)
 }
 

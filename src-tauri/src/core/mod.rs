@@ -5,6 +5,7 @@
 
 pub mod categories;
 pub mod duplicates;
+pub mod junk;
 pub mod organize;
 pub mod photo_date;
 pub mod scan;

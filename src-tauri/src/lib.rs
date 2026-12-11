@@ -19,9 +19,12 @@ pub fn run() {
             // (file paths in the undo log only make sense on this PC).
             let data_dir = app.path().app_local_data_dir()?;
             let conn = db::open(&data_dir)?;
+            // Crash recovery: before anything else, make the undo log match the disk.
+            let interrupted = commands::organize::settle_interrupted(&conn)?;
             app.manage(db::Db {
                 conn: Mutex::new(conn),
                 path: data_dir.join(db::DB_FILE_NAME),
+                interrupted,
             });
             Ok(())
         })

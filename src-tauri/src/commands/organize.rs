@@ -70,7 +70,7 @@ pub async fn undo_run(app: AppHandle, run_id: String) -> AppResult<UndoResult> {
 }
 
 /// One past tidy-up, for the History page.
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RunSummary {
     pub run_id: String,
@@ -225,38 +225,73 @@ fn runs(conn: &Connection) -> AppResult<Vec<RunSummary>> {
         .collect())
 }
 
+/// Crash recovery, run once at start-up. A row still `pending` means the app
+/// stopped (crash, power cut) between logging a change and recording how it went.
+/// Look at the disk and settle it: it happened = `done`, it didn't = `failed`,
+/// can't tell = stays `pending` (Undo still tries it). Touches no file except a
+/// run's own new folders left empty. Returns the runs with a change settled now.
+pub(crate) fn settle_interrupted(conn: &Connection) -> AppResult<Vec<RunSummary>> {
+    let rows: Vec<(i64, String, String, Option<String>)> = conn
+        .prepare("SELECT id, run_id, source_path, dest_path FROM operations WHERE status = 'pending' ORDER BY id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let is_there = |p: &str| Path::new(p).try_exists().ok();
+    let mut interrupted = BTreeSet::new();
+    let tx = conn.unchecked_transaction()?;
+    for (id, run_id, source, dest) in rows {
+        let undo_of = run_id.strip_suffix("-undo");
+        // `dest` is empty (NULL) for the Recycle Bin: gone from its place = recycled.
+        let status = match (is_there(&source), dest.as_deref().map(is_there)) {
+            (Some(false), None | Some(Some(true))) => "done",
+            (Some(true), None | Some(Some(false))) => "failed",
+            _ => continue,
+        };
+        // Only runs settled now are announced, so a "can't tell" row doesn't nag at every start.
+        interrupted.insert(undo_of.unwrap_or(&run_id).to_string());
+        tx.execute("UPDATE operations SET status = ?1 WHERE id = ?2", params![status, id])?;
+        // An Undo that got this far before stopping: the change it took back is undone.
+        // (Its row's source is the original's destination, or the Recycle Bin item.)
+        if let (Some(original_run), "done") = (undo_of, status) {
+            tx.execute(
+                "UPDATE operations SET status = 'undone'
+                 WHERE run_id = ?1 AND status = 'done' AND source_path = ?2 AND (dest_path = ?3 OR dest_path IS NULL)",
+                params![original_run, dest, source],
+            )?;
+        }
+    }
+    tx.commit()?;
+    if interrupted.is_empty() {
+        return Ok(Vec::new()); // the usual start: skip loading all of History
+    }
+    let policy = SafetyPolicy::for_current_system();
+    for run_id in &interrupted {
+        remove_empty_created_folders(conn, &policy, run_id)?;
+    }
+    Ok(runs(conn)?.into_iter().filter(|run| interrupted.contains(&run.run_id)).collect())
+}
+
 pub(crate) fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
     let policy = SafetyPolicy::for_current_system();
-    // Newest first, so the folder ends up exactly as it was. `pending` too: if
-    // the app died mid-run, some of those changes happened.
+    // Newest first, so the folder ends up exactly as it was. `pending` too: the
+    // ones crash recovery (`settle_interrupted`) couldn't tell may have happened.
     // `dest_path` is empty (NULL) for a file sent to the Recycle Bin.
-    let rows: Vec<(i64, String, Option<String>, String)> = conn
+    let rows: Vec<(i64, String, Option<String>)> = conn
         .prepare(
-            "SELECT id, source_path, dest_path, status FROM operations
+            "SELECT id, source_path, dest_path FROM operations
              WHERE run_id = ?1 AND action IN ('move', 'trash') AND status IN ('done', 'pending') ORDER BY id DESC",
         )?
-        .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .query_map([run_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<rusqlite::Result<_>>()?;
 
-    // A `pending` file still where it started (and, for a move, with nothing at
-    // its destination) never moved: the app stopped first. Settle it as `failed`
-    // instead of reporting it on every undo. Unsure (can't tell) = try the undo.
-    let is_there = |p: &str| Path::new(p).try_exists().ok();
-    let (never_moved, rows): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(_, source, dest, status)| {
-        status == "pending"
-            && is_there(source) == Some(true)
-            && dest.as_deref().is_none_or(|dest| is_there(dest) == Some(false))
-    });
-
     // Recycled files come back from the Recycle Bin: look them up there once.
-    let bin = if rows.iter().any(|(_, _, dest, _)| dest.is_none()) {
+    let bin = if rows.iter().any(|(_, _, dest)| dest.is_none()) {
         trash::os_limited::list().map_err(|e| AppError::Other(why_trash(&e)))?
     } else {
         Vec::new()
     };
     let mut result = UndoResult { restored: 0, failed: Vec::new() };
     let (mut ops, mut op_rows) = (Vec::new(), Vec::new()); // the change, and (row id, path to report)
-    for (id, source, dest, _) in rows {
+    for (id, source, dest) in rows {
         match dest {
             Some(dest) => {
                 ops.push(Op::Move(dest.clone(), source));
@@ -279,9 +314,6 @@ pub(crate) fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult>
     let outcomes = logged_ops(conn, &policy, &format!("{run_id}-undo"), &ops)?; // the way back is logged too
 
     let tx = conn.unchecked_transaction()?;
-    for (id, ..) in never_moved {
-        tx.execute("UPDATE operations SET status = 'failed' WHERE id = ?1", [id])?;
-    }
     for ((id, path), outcome) in op_rows.into_iter().zip(outcomes) {
         match outcome {
             Ok(()) => {
@@ -623,9 +655,9 @@ mod tests {
         assert_eq!(fs::read_dir(&app_folder).unwrap().count(), 0, "nothing landed in AppData");
     }
 
-    /// Crash recovery: rows still `pending` (the app died mid-run) are undone too.
+    /// Crash recovery: start-up settles what a crash left `pending` (a tidy-up and an Undo), then Undo works as usual.
     #[test]
-    fn undo_puts_back_moves_left_pending_by_a_crash() {
+    fn crash_leftovers_are_settled_at_start_up() {
         let _guard = lock_playground();
         let dir = playground_tempdir("crash-");
         let root = dunce::canonicalize(dir.path()).unwrap();
@@ -645,15 +677,67 @@ mod tests {
             .unwrap(); // status defaults to 'pending'
         }
 
+        // And another run whose Undo stopped after moving notes.txt back (logged later, so listed first).
+        let (notes, notes_moved) = (root.join("notes.txt"), root.join(r"Documents\notes.txt"));
+        fs::write(&notes, "notes").unwrap();
+        let (notes, notes_moved) = (notes.display().to_string(), notes_moved.display().to_string());
+        conn.execute(
+            "INSERT INTO operations (run_id, source_path, dest_path, action, status) VALUES ('run-0', ?1, ?2, 'move', 'done')",
+            params![notes, notes_moved],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO operations (run_id, source_path, dest_path, action) VALUES ('run-0-undo', ?1, ?2, 'move')",
+            params![notes_moved, notes],
+        )
+        .unwrap();
+
+        // The Recycle Bin side (no dest), and a row that can't be settled.
+        let log = |run: &str, from: &Path, to: Option<&Path>, action: &str, status: &str| {
+            conn.execute(
+                "INSERT INTO operations (run_id, source_path, dest_path, action, status) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![run, from.display().to_string(), to.map(|p| p.display().to_string()), action, status],
+            )
+            .unwrap();
+        };
+        // The user deleted gone.txt before restarting: neither place has it, so it stays pending, not announced.
+        log("run-gone", &root.join("gone.txt"), Some(&root.join(r"Documents\gone.txt")), "move", "pending");
+        // A junk run stopped after recycling old.tmp: gone from its place = recycled.
+        log("run-junk", &root.join("old.tmp"), None, "trash", "pending");
+        // A duplicates run whose Undo stopped after bringing copy.txt back from the Recycle Bin.
+        fs::write(root.join("copy.txt"), "copy").unwrap();
+        log("run-bin", &root.join("copy.txt"), None, "trash", "done");
+        log("run-bin-undo", &root.join("$RABC123.txt"), Some(&root.join("copy.txt")), "move", "pending");
+
+        // Start-up after the crash: the log is made to match the disk.
+        let interrupted = settle_interrupted(&conn).unwrap();
+        let summary = |r: &RunSummary| (r.run_id.clone(), r.moved, r.put_back);
+        assert_eq!(
+            interrupted.iter().map(summary).collect::<Vec<_>>(),
+            [("run-bin".into(), 0, 1), ("run-junk".into(), 1, 0), ("run-0".into(), 0, 1), ("run-crash".into(), 1, 0)]
+        );
+        let status = |like: &str| -> String {
+            conn.query_row("SELECT status FROM operations WHERE source_path LIKE ?1", [like], |r| r.get(0)).unwrap()
+        };
+        assert_eq!((status("%letter.pdf"), status("%report.pdf")), ("failed".into(), "done".into()));
+        assert_eq!((status("%old.tmp"), status("%copy.txt"), status("%gone.txt")), ("done".into(), "undone".into(), "pending".into()));
+        assert!(settle_interrupted(&conn).unwrap().is_empty(), "nothing left to settle, and gone.txt isn't announced again");
+
         let undo = run_undo(&conn, "run-crash").unwrap();
         assert_eq!(undo.restored, 1);
         assert_eq!(fs::read_to_string(&report).unwrap(), "report", "the moved file is back");
         assert_eq!(fs::read_to_string(&letter).unwrap(), "letter", "the unmoved file is untouched");
         assert!(undo.failed.is_empty(), "letter.pdf never moved: nothing to report");
-        let letter_status: String =
-            conn.query_row("SELECT status FROM operations WHERE source_path LIKE '%letter.pdf'", [], |r| r.get(0)).unwrap();
-        assert_eq!(letter_status, "failed", "settled, so History doesn't offer it again");
-        assert_eq!((runs(&conn).unwrap()[0].moved, runs(&conn).unwrap()[0].put_back), (0, 1));
+        assert_eq!(
+            runs(&conn).unwrap().iter().map(summary).collect::<Vec<_>>(),
+            [
+                ("run-bin".into(), 0, 1),
+                ("run-junk".into(), 1, 0),
+                ("run-gone".into(), 1, 0),
+                ("run-0".into(), 0, 1),
+                ("run-crash".into(), 0, 1)
+            ]
+        );
     }
 
     /// Read-only: the plan for the fixture Downloads folder (scripts/make-fixtures.mjs).

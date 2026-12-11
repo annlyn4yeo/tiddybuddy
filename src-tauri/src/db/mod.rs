@@ -19,6 +19,8 @@ pub struct Db {
     pub conn: Mutex<Connection>,
     /// Full path of the database file, shown in the UI for transparency.
     pub path: std::path::PathBuf,
+    /// Runs a crash interrupted last time, found at start-up (shown once in the UI).
+    pub interrupted: Vec<crate::commands::organize::RunSummary>,
 }
 
 /// Schema migrations, applied in order. The number of migrations already

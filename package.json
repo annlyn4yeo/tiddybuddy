@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "typecheck": "tsc --noEmit",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "make-fixtures": "node scripts/make-fixtures.mjs",
+    "make-fixtures": "node scripts/make-fixtures.mjs && node scripts/make-fixtures.mjs --outside",
     "bench": "cargo test --manifest-path src-tauri/Cargo.toml bench_ -- --ignored --nocapture"
   },
   "dependencies": {

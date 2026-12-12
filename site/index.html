@@ -10,6 +10,7 @@
   <link rel="preload" href="/fonts/satoshi-500.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/hero.js"></script>
+  <script type="module" src="/receipt.js"></script>
 </head>
 <body>
   <header class="nav-wrap">
@@ -56,6 +57,83 @@
         <div class="folders" id="folders"></div>
       </div>
       <p class="sr-only" id="announce" aria-live="polite"></p>
+    </section>
+
+    <!-- How it works: "the receipt" (DESIGN.md 9.2). The plan prints out of a slot as you
+         scroll; tick boxes, Tidy up and Undo work like the app's preview. -->
+    <section class="how" id="how" data-state="plan" aria-labelledby="how-title">
+      <div class="how-stage">
+        <div class="how-copy">
+          <h2 class="section-title" id="how-title">nothing moves until you say so.</h2>
+          <p class="how-lede">Point it at any folder. tiddybuddy writes the plan first. Read it, untick anything, then tidy up.</p>
+          <p class="how-note">Changed your mind later? One click puts every file back.</p>
+        </div>
+
+        <div class="printer" id="printer">
+          <div class="feed">
+            <div class="receipt" id="receipt">
+              <div class="r-tear" aria-hidden="true"></div>
+              <div class="paper" id="paper">
+                <div class="r-head">
+                  <p class="r-brand">tiddybuddy</p>
+                  <p class="r-sub">plan for Downloads</p>
+                </div>
+
+                <ul class="r-lines" aria-label="The plan">
+                  <li class="r-line" data-kind="file" data-done="moved to Images\2023\04 April">
+                    <input class="r-box" type="checkbox" id="r1" checked>
+                    <label class="r-name" for="r1">IMG_2041.jpg</label>
+                    <span class="r-out">→ Images\2023\04 April</span>
+                  </li>
+                  <li class="r-line" data-kind="file" data-done="moved to Installers">
+                    <input class="r-box" type="checkbox" id="r2" checked>
+                    <label class="r-name" for="r2">setup (3).exe</label>
+                    <span class="r-out">→ Installers</span>
+                  </li>
+                  <li class="r-line" data-kind="folder" data-done="moved whole to Images">
+                    <input class="r-box" type="checkbox" id="r3" checked>
+                    <label class="r-name" for="r3">Bali trip\ <span class="r-meta">212 files</span></label>
+                    <span class="r-out">→ Images\Bali trip, moves whole</span>
+                  </li>
+                  <li class="r-line" data-kind="file" data-done="moved to Documents">
+                    <input class="r-box" type="checkbox" id="r4" checked>
+                    <label class="r-name" for="r4">taxes_FINAL_v2.pdf</label>
+                    <span class="r-out">→ Documents</span>
+                  </li>
+                  <li class="r-line" data-kind="file" data-skip="skipped: open in another program">
+                    <input class="r-box" type="checkbox" id="r5" checked>
+                    <label class="r-name" for="r5">CV new new.docx</label>
+                    <span class="r-out">→ Documents</span>
+                  </li>
+                  <li class="r-line is-stays">
+                    <span class="r-box r-box-none" aria-hidden="true"></span>
+                    <span class="r-name">PortableTool\</span>
+                    <span class="r-out">stays: looks like a program</span>
+                  </li>
+                </ul>
+
+                <div class="r-foot">
+                  <dl class="r-totals" id="r-totals">
+                    <div><dt>Move</dt><dd>4 files</dd></div>
+                    <div><dt>File whole</dt><dd>1 folder</dd></div>
+                    <div><dt>Stays</dt><dd>1 item</dd></div>
+                  </dl>
+                  <p class="r-empty" id="r-empty" hidden>Nothing ticked, so nothing moves.</p>
+                  <button class="r-btn" id="r-btn" type="button" aria-label="Tidy up">
+                    <span class="label-stack" aria-hidden="true">
+                      <span class="lbl lbl-tidy">Tidy up</span>
+                      <span class="lbl lbl-undo">Undo</span>
+                    </span>
+                  </button>
+                  <div class="stamp" id="stamp" aria-hidden="true">tidied.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="slot" aria-hidden="true"></div>
+        </div>
+      </div>
+      <p class="sr-only" id="how-announce" aria-live="polite"></p>
     </section>
   </main>
 </body>

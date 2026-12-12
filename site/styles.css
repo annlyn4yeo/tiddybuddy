@@ -285,6 +285,213 @@ a { color: inherit; }
   .btn { height: 56px; font-size: 16px; }
 }
 
+/* =====================================================================
+   How it works: "the receipt" (DESIGN.md 9.2)
+   ===================================================================== */
+.how { position: relative; }
+.how-stage {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 128px var(--gutter);
+  display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px;
+  align-items: center;
+}
+.how-copy { grid-column: 1 / 8; display: flex; flex-direction: column; gap: 24px; }
+.section-title {
+  margin: 0 0 8px;
+  font: 600 clamp(44px, 6.2vw, 88px)/0.95 var(--display);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.how-lede { margin: 0; font: 500 20px/1.5 var(--text); max-width: 34ch; }
+.how-note { margin: 0; color: var(--muted); max-width: 40ch; }
+
+/* The printer: an ink slot with the receipt rising out of it, header first,
+   the way a real receipt printer pushes paper up. */
+.printer {
+  grid-column: 8 / 13; justify-self: center;
+  width: min(100%, 432px);
+  --slot-h: 26px;
+  transform: scale(var(--fit, 1)); transform-origin: 50% 100%;
+}
+.slot {
+  position: relative; z-index: 2;
+  height: var(--slot-h); margin: 0 -18px;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.slot::after { /* the slit the paper comes out of */
+  content: ""; position: absolute; left: 16px; right: 16px; top: calc(50% - 2px);
+  height: 4px; border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 55%, var(--paper));
+}
+/* The feed ends at the middle of the slot and hides the paper still inside it. */
+.feed {
+  position: relative; z-index: 1;
+  margin-bottom: calc(var(--slot-h) / -2);
+  clip-path: inset(-200px -80px 0 -80px);
+}
+.receipt { position: relative; will-change: transform; }
+.paper {
+  position: relative;
+  padding: 20px 28px 36px;
+  background: #FFFFFF; color: var(--fixed-ink);
+  box-shadow: inset 0 -14px 12px -12px color-mix(in srgb, var(--fixed-ink) 16%, transparent),
+              0 40px 70px -40px color-mix(in srgb, var(--cobalt) 40%, transparent);
+}
+/* Torn top edge (torn off the last receipt): a strip of upward teeth. */
+.r-tear {
+  height: 10px;
+  background: #FFFFFF;
+  -webkit-mask: conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) 50% 0 / 16px 100%;
+  mask: conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) 50% 0 / 16px 100%;
+}
+
+.r-head { padding-bottom: 20px; border-bottom: 1.5px dashed color-mix(in srgb, var(--fixed-ink) 28%, transparent); }
+.r-brand { margin: 0; font: 600 26px/1 var(--display); letter-spacing: -0.02em; }
+.r-sub { margin: 8px 0 0; font: 400 13px/1.3 var(--mono); color: #6B635A; }
+
+.r-lines { list-style: none; margin: 0; padding: 16px 0; display: grid; gap: 4px; border-bottom: 1.5px dashed color-mix(in srgb, var(--fixed-ink) 28%, transparent); }
+.r-line {
+  position: relative;
+  display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; row-gap: 2px;
+  padding: 6px 10px; margin: 0 -10px;
+  border-radius: 12px;
+  transition: background-color 200ms var(--glide);
+}
+/* The whole line is the click target: the label stretches over it. */
+.r-line:has(.r-box:not(.r-box-none)) .r-name::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+@media (hover: hover) and (pointer: fine) {
+  .r-line:has(.r-box:enabled):hover { background-color: color-mix(in srgb, #2D3CF5 7%, #FFFFFF); }
+  .r-line:has(.r-box:enabled):hover .r-box:not(:checked) { box-shadow: inset 0 0 0 2px #2D3CF5; background: color-mix(in srgb, #2D3CF5 10%, #FFFFFF); }
+}
+.r-line:has(.r-box:enabled):active .r-box { transform: scale(0.9); }
+.r-name { grid-column: 2; font: 400 14px/1.4 var(--mono); cursor: pointer; overflow-wrap: anywhere; }
+.r-meta { color: #6B635A; font-size: 13px; }
+.r-out {
+  grid-column: 2; justify-self: start;
+  display: inline-block;
+  font: 400 13px/1.4 var(--mono); color: #6B635A;
+}
+.r-line.is-stays .r-name { cursor: default; color: #6B635A; }
+.r-line.off .r-name { color: #6B635A; }
+.r-out[data-tone="done"] { color: #17753F; }
+.r-out[data-tone="skip"] { color: #B5410C; }
+
+/* Tick boxes: the site's "press me" colours (Cobalt with a Lime tick, like the Download
+   button), square with an 8px radius (DESIGN.md 5). Fixed colours: the receipt is white
+   in both themes. */
+.r-box {
+  position: relative; z-index: 1; /* above the line's stretched label, so focus shows */
+  grid-row: 1; grid-column: 1; align-self: start;
+  appearance: none; -webkit-appearance: none;
+  width: 22px; height: 22px; margin: 0;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, #2D3CF5 55%, #FFFFFF);
+  background: #FFFFFF;
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: background-color 160ms var(--glide), box-shadow 160ms var(--glide), transform 160ms var(--glide);
+}
+.r-box::after { /* the tick: two borders of a turned box */
+  content: ""; width: 6px; height: 11px; margin-top: -2px;
+  border: solid #D4FF3A; border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg) scale(0.6); opacity: 0;
+  transition: transform 220ms var(--snap), opacity 120ms var(--glide);
+}
+.r-box:checked { background: #2D3CF5; box-shadow: 0 6px 14px -8px color-mix(in srgb, #2D3CF5 80%, transparent); }
+.r-box:checked::after { transform: rotate(45deg); opacity: 1; }
+.r-box:active { transform: scale(0.9); }
+.r-box:disabled { cursor: default; }
+/* After Tidy up the boxes are locked until Undo: they go quiet, so they stop inviting clicks. */
+.r-box:disabled:checked { background: color-mix(in srgb, #2D3CF5 30%, #FFFFFF); box-shadow: none; }
+.r-box:disabled:checked::after { border-color: #FFFFFF; }
+.r-box:disabled:not(:checked) { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--fixed-ink) 18%, #FFFFFF); }
+.r-box:focus-visible { outline-offset: 2px; border-radius: 8px; }
+.r-box-none { box-shadow: none; background: none; cursor: default; }
+.r-box-none::after { content: none; }
+
+.r-foot { padding-top: 16px; display: grid; gap: 16px; } /* the stamp is placed against .paper */
+.r-totals { margin: 0; display: grid; gap: 4px; }
+.r-totals div { display: flex; justify-content: space-between; gap: 16px; }
+.r-totals dt { font: 500 15px/1.5 var(--text); }
+.r-totals dd { margin: 0; font: 700 15px/1.5 var(--text); font-variant-numeric: tabular-nums; }
+.r-empty { margin: 0; font: 500 14px/1.4 var(--text); color: #B5410C; }
+
+.r-btn {
+  height: 52px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--fixed-ink);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fixed-ink) 22%, transparent);
+  font: 700 16px/1 var(--text); cursor: pointer;
+  transition: transform 160ms var(--glide), background-color 200ms var(--glide), opacity 200ms var(--glide);
+  -webkit-tap-highlight-color: transparent;
+}
+.r-btn:active { transform: scale(0.97); }
+.r-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.r-btn[aria-disabled="true"]:active { transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .r-btn:not([aria-disabled="true"]):hover { background-color: color-mix(in srgb, var(--fixed-ink) 6%, transparent); }
+}
+.how[data-state="done"] .r-btn .lbl-tidy { opacity: 0; filter: blur(2px); transform: translateY(-8px); }
+.how[data-state="done"] .r-btn .lbl-undo { opacity: 1; filter: none; transform: none; }
+
+/* The stamp: lands on the plan's heading when you tidy up (receipt.js animates it).
+   It never covers a result line or the totals: skipped items must stay readable. */
+.stamp {
+  position: absolute; right: 18px; top: 18px;
+  padding: 2px 16px 8px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 4px var(--cobalt);
+  color: var(--cobalt);
+  font: 600 48px/1 var(--display); letter-spacing: -0.03em;
+  white-space: nowrap;
+  mix-blend-mode: multiply; /* sits in the paper like ink */
+  pointer-events: none;
+  opacity: 0;
+  transform: rotate(-9deg);
+}
+
+/* ---- Printing: before it prints, only the torn edge and header peek out of the slot. ---- */
+@keyframes print { from { transform: translateY(calc(100% - 104px)); } to { transform: none; } }
+
+/* Phones, Firefox, short screens: prints once when it scrolls into view (receipt.js). */
+.how[data-print="timed"] .receipt { transform: translateY(calc(100% - 104px)); }
+.how[data-print="timed"].printed .receipt { transform: none; transition: transform 1400ms steps(14, jump-end); }
+
+/* Desktop with scroll-driven animations: the stage pins and your scroll prints the
+   receipt, a line at a time. Must match PIN_QUERY in receipt.js. */
+@supports (animation-timeline: view()) {
+  @media (min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+    .how { height: 240vh; view-timeline: --how block; }
+    .how-stage {
+      position: sticky; top: 0;
+      height: 100dvh;
+      padding-top: 104px; padding-bottom: 40px;
+      grid-template-rows: minmax(0, 1fr); /* one screen-tall row; receipt.js scales the printer to fit it */
+      align-items: end;
+    }
+    .how-copy { align-self: center; }
+    .how .receipt {
+      animation: print linear both;
+      animation-timing-function: steps(16, jump-end);
+      animation-timeline: --how;
+      animation-range: contain 0% contain 55%;
+    }
+  }
+}
+
+@media (max-width: 1023px) {
+  .how-stage { grid-template-columns: minmax(0, 1fr); row-gap: 56px; padding-top: 80px; padding-bottom: 96px; }
+  .how-copy, .printer { grid-column: 1; }
+  .printer { width: min(100%, 440px); }
+}
+@media (max-width: 767px) {
+  .how-lede { font-size: 18px; }
+  .paper { padding: 18px 20px 32px; }
+  .stamp { font-size: 40px; right: 12px; }
+  .slot { margin: 0 -8px; }
+}
+
 /* ---------- Reduced motion: no movement, gentle fades only ---------- */
 @media (prefers-reduced-motion: reduce) {
   .swap .w, .lbl, .f-front, .f-count { transition: opacity 150ms linear !important; transform: none !important; filter: none !important; }
@@ -297,4 +504,8 @@ a { color: inherit; }
   .lbl-undo { opacity: 0; }
   .hero[data-state="clean"] .lbl-undo { opacity: 1; }
   .btn:active, .nav-cta:active { transform: none; }
+  .r-btn:active, .r-box:active { transform: none; }
+  .how[data-state="done"] .r-btn .lbl-tidy { opacity: 0; }
+  .how[data-state="done"] .r-btn .lbl-undo { opacity: 1; }
+  .r-box::after { transition: opacity 120ms linear; }
 }

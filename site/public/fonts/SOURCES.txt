@@ -1,0 +1,12 @@
+Font files used by the tiddybuddy landing page (downloaded 2026-12-12).
+
+clash-display-600.woff2      Clash Display Semibold, Indian Type Foundry, from fontshare.com
+                             (ITF Free Font License)
+satoshi-400/500/700.woff2    Satoshi Regular/Medium/Bold, Indian Type Foundry, from fontshare.com
+                             (ITF Free Font License)
+jetbrains-mono-400-latin.woff2
+                             JetBrains Mono Regular (Latin subset), JetBrains, from Google Fonts
+                             (SIL Open Font License 1.1)
+
+Before bundling Clash Display or Satoshi inside the installed app, re-check the
+ITF Free Font License terms on fontshare.com (open question in DESIGN.md).

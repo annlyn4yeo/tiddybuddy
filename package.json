@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "make-fixtures": "node scripts/make-fixtures.mjs && node scripts/make-fixtures.mjs --outside",
-    "bench": "cargo test --manifest-path src-tauri/Cargo.toml bench_ -- --ignored --nocapture"
+    "bench": "cargo test --manifest-path src-tauri/Cargo.toml bench_ -- --ignored --nocapture",
+    "site": "vite --config site/vite.config.js",
+    "site:build": "vite build --config site/vite.config.js"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

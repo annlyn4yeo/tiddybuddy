@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>tiddybuddy: tidy any folder, undo in one click</title>
+  <meta name="description" content="tiddybuddy sorts any folder on your Windows PC in one click, and undoes it in one click. It never permanently deletes a thing.">
+  <link rel="preload" href="/fonts/clash-display-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/satoshi-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/hero.js"></script>
+</head>
+<body>
+  <header class="nav-wrap">
+    <nav class="nav" aria-label="Main">
+      <a class="wordmark" href="/">tiddybuddy</a>
+      <ul class="nav-links">
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#safety">Safety</a></li>
+        <li><a href="#faq">FAQ</a></li>
+      </ul>
+      <a class="nav-cta" href="https://github.com/annlyn4yeo/tiddybuddy/releases/latest/download/tiddybuddy-setup.exe">Download</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" id="hero" data-state="mess" aria-labelledby="hero-title">
+      <div class="hero-inner">
+        <h1 class="headline" id="hero-title">
+          <span class="sr-only">your downloads folder is a crime scene.</span>
+          <span class="line" aria-hidden="true">your downloads folder</span>
+          <span class="line line-2" aria-hidden="true">is <span class="swap"><span class="swap-a"><span class="w" style="--i:0">a</span> <span class="w" style="--i:1">crime</span> <span class="w" style="--i:2">scene.</span></span><span class="swap-b"><span class="w" style="--i:0">spotless.</span></span></span></span>
+        </h1>
+
+        <div class="hero-foot">
+          <p class="lede">tiddybuddy sorts any folder in one click, and undoes it in one click. It never permanently deletes a thing.</p>
+          <div class="ctas">
+            <a class="btn btn-primary" href="https://github.com/annlyn4yeo/tiddybuddy/releases/latest/download/tiddybuddy-setup.exe">
+              <span>Download for Windows</span>
+              <span class="btn-icon" aria-hidden="true"><span class="arrow">&darr;</span><span class="arrow arrow-next">&darr;</span></span>
+            </a>
+            <button class="btn btn-ghost" id="tidy" type="button" aria-label="Tidy this mess">
+              <span class="label-stack" aria-hidden="true">
+                <span class="lbl lbl-tidy">Tidy this mess</span>
+                <span class="lbl lbl-undo">Undo</span>
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- The desk: file cards and folders are added by hero.js. A toy for pointer users;
+           the Tidy / Undo button tells the same story to everyone else. -->
+      <div class="desk" id="desk" aria-hidden="true">
+        <div class="folders" id="folders"></div>
+      </div>
+      <p class="sr-only" id="announce" aria-live="polite"></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,7 +1,51 @@
-// The fine print rows and the big footer (DESIGN.md 9.3).
+// The deal (DESIGN.md 9.4), the other chores (9.5), the fine print rows and the big footer (DESIGN.md 9.3).
 
 const SNAP = "cubic-bezier(0.34, 1.56, 0.64, 1)";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+// ---------- The deal: a pile of word cards dealt out into a line ----------
+// Must match the @media inside @supports in styles.css (The deal), like receipt.js's PIN_QUERY.
+const DEAL_PIN = "(min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference)";
+const deal = document.getElementById("deal");
+if (deal) {
+  const dealTitle = deal.querySelector(".deal-title");
+  const cards = [...dealTitle.querySelectorAll(".deal-card")];
+  // The pile is the title's middle: give each card the distance from its own place to it.
+  // offsetLeft/Top ignore transforms, so this measures the tidy line even mid-deal.
+  const aim = () => {
+    const cx = dealTitle.offsetLeft + dealTitle.offsetWidth / 2;
+    const cy = dealTitle.offsetTop + dealTitle.offsetHeight / 2;
+    for (const c of cards) {
+      c.style.setProperty("--px", `${(cx - c.offsetLeft - c.offsetWidth / 2).toFixed(1)}px`);
+      c.style.setProperty("--py", `${(cy - c.offsetTop - c.offsetHeight / 2).toFixed(1)}px`);
+    }
+  };
+  new ResizeObserver(aim).observe(dealTitle); // also runs once at the start
+  document.fonts?.ready.then(aim);
+
+  if (!reduce.matches && !(CSS.supports("animation-timeline: view()") && matchMedia(DEAL_PIN).matches)) {
+    deal.dataset.deal = "timed";
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { deal.classList.add("dealt"); io.disconnect(); }
+    }, { threshold: 0.5 });
+    io.observe(dealTitle);
+  }
+}
+
+// ---------- The other chores: an index card box ----------
+// Pinned desktop: CSS alone flips the cards with the scroll. Elsewhere each card stands up once
+// when it's well on screen ("up"); without JS or with reduced motion they simply stand.
+const cardbox = document.getElementById("cardbox");
+const CARDS_PIN = DEAL_PIN;
+if (cardbox && !reduce.matches && !(CSS.supports("animation-timeline: view()") && matchMedia(CARDS_PIN).matches)) {
+  cardbox.classList.add("stand");
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) { e.target.classList.add("up"); io.unobserve(e.target); }
+    }
+  }, { rootMargin: "0px 0px -5% 0px" }); // a tipped-back card looks about half as tall, so this fires when its real top is ~2/3 down the screen
+  cardbox.querySelectorAll(".icard").forEach((c) => io.observe(c));
+}
 
 // ---------- The fine print: one row open at a time ----------
 const fine = document.querySelector(".fine");

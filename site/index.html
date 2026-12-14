@@ -135,7 +135,104 @@
       </div>
       <p class="sr-only" id="how-announce" aria-live="polite"></p>
     </section>
+
+    <!-- The deal (DESIGN.md 9.4): the words arrive as one messy pile of file cards and are
+         dealt out into a straight line as you scroll. Full-bleed Lime: the page's third colour block. --pr, --jx, --jy: the card's spot in the pile. -->
+    <section class="deal" id="deal" aria-labelledby="deal-title">
+      <div class="deal-stage">
+        <h2 class="deal-title" id="deal-title" aria-label="make it tidy with tiddybuddy.">
+          <span class="deal-card" style="--i:0; --c:#FF9ECF; --pr:-13deg; --jx:-0.22em; --jy:0.06em"><span class="deal-face">make</span></span>
+          <span class="deal-card" style="--i:1; --c:#FF6A2B; --pr:11deg; --jx:0.28em; --jy:-0.12em"><span class="deal-face">it</span></span>
+          <span class="deal-card inverse" style="--i:2; --c:#14110F; --pr:-5deg; --jx:0.1em; --jy:0.2em"><span class="deal-face">tidy</span></span>
+          <span class="deal-br" aria-hidden="true"></span>
+          <span class="deal-card" style="--i:3; --c:#8FB4FF; --pr:17deg; --jx:-0.3em; --jy:-0.16em"><span class="deal-face">with</span></span>
+          <span class="deal-card brand" style="--i:4; --c:#2D3CF5; --pr:-3deg; --jx:0.04em; --jy:0.1em"><span class="deal-face">tiddybuddy.</span></span>
+        </h2>
+      </div>
+    </section>
     <!-- The fine print, in big print (DESIGN.md 9.3): the FAQ, as four short questions. -->
+    <!-- The other chores (DESIGN.md 9.5): an index card box. Desktop: the stage pins and scrolling
+         flips the front card down toward you, showing the next (styles.css). Elsewhere the cards
+         stand in a column and each stands up once on view (finale.js). -->
+    <section class="extras" id="extras" aria-labelledby="extras-title">
+      <div class="extras-stage">
+        <div class="extras-copy">
+          <h2 class="section-title" id="extras-title">it does the other chores too.</h2>
+          <p class="extras-lede">Tidy is the main button. These come with it, and every change has an Undo.</p>
+        </div>
+        <div class="cardbox" id="cardbox">
+          <div class="cards">
+            <article class="icard" style="--i:0;--c:#B9A4FF" aria-labelledby="ic-dupes">
+              <span class="ic-tab" aria-hidden="true">Duplicates</span>
+              <div class="ic-face">
+                <h3 id="ic-dupes">four copies, one kept.</h3>
+                <p>It compares what's inside files, not their names. Extras go to the Recycle Bin, and Undo brings them back.</p>
+                <ul class="ic-rows">
+                  <li><span class="ic-name">Bali trip\IMG_2041.jpg</span><span class="ic-out">stays</span></li>
+                  <li class="gone"><span class="ic-name">IMG_2041.jpg</span><span class="ic-out">Recycle Bin</span></li>
+                  <li class="gone"><span class="ic-name">IMG_2041 copy.jpg</span><span class="ic-out">Recycle Bin</span></li>
+                  <li class="gone"><span class="ic-name">IMG_2041 (1).jpg</span><span class="ic-out">Recycle Bin</span></li>
+                </ul>
+              </div>
+            </article>
+            <article class="icard" style="--i:1;--c:#FF6A2B" aria-labelledby="ic-junk">
+              <span class="ic-tab" aria-hidden="true">Junk</span>
+              <div class="ic-face">
+                <h3 id="ic-junk">leftovers, cleared.</h3>
+                <p>Downloads that stopped a day or more ago and temp files go to the Recycle Bin. One still running stays.</p>
+                <ul class="ic-rows">
+                  <li class="gone"><span class="ic-name">setup (2).exe.crdownload</span><span class="ic-out">Recycle Bin</span></li>
+                  <li class="gone"><span class="ic-name">~tmp4821.tmp</span><span class="ic-out">Recycle Bin</span></li>
+                  <li><span class="ic-name">report.pdf.crdownload</span><span class="ic-out">still downloading, stays</span></li>
+                  <li><span class="ic-name">New folder</span><span class="ic-out">empty, your call</span></li>
+                </ul>
+              </div>
+            </article>
+            <article class="icard" style="--i:2;--c:#FF9ECF" aria-labelledby="ic-photos">
+              <span class="ic-tab" aria-hidden="true">Photos</span>
+              <div class="ic-face">
+                <h3 id="ic-photos">photos by the day you took them.</h3>
+                <p>It reads the date the camera saved inside the photo. No date inside? It uses Date modified.</p>
+                <ul class="ic-rows">
+                  <li><span class="ic-name">IMG_0412.jpg</span><span class="ic-out">Images\2023\04 April</span></li>
+                  <li><span class="ic-name">IMG_0950.heic</span><span class="ic-out">Images\2024\08 August</span></li>
+                  <li><span class="ic-name">DSC_1187.jpg</span><span class="ic-out">Images\2023\12 December</span></li>
+                  <li><span class="ic-name">Screenshot (14).png</span><span class="ic-out">Images\2025\11 November</span></li>
+                </ul>
+              </div>
+            </article>
+            <article class="icard" style="--i:3;--c:#8FB4FF" aria-labelledby="ic-history">
+              <span class="ic-tab" aria-hidden="true">History</span>
+              <div class="ic-face">
+                <h3 id="ic-history">undo last month, too.</h3>
+                <p>Every tidy-up stays in History with its own Undo. A file you've moved since is left where it is.</p>
+                <ul class="ic-rows">
+                  <li><span class="ic-name">Images\IMG_2041.jpg</span><span class="ic-out">back in Downloads</span></li>
+                  <li><span class="ic-name">Installers\setup (3).exe</span><span class="ic-out">back in Downloads</span></li>
+                  <li><span class="ic-name">Documents\CV new new.docx</span><span class="ic-out">moved since, left alone</span></li>
+                  <li><span class="ic-name">Videos\holiday_edit_REAL.mp4</span><span class="ic-out">back in Downloads</span></li>
+                </ul>
+              </div>
+            </article>
+            <article class="icard" style="--i:4;--c:#D4FF3A" aria-labelledby="ic-local">
+              <span class="ic-tab" aria-hidden="true">On your PC</span>
+              <div class="ic-face">
+                <h3 id="ic-local">it all stays on your PC.</h3>
+                <p>No internet needed. Nothing is uploaded, and there's no account to make.</p>
+                <ul class="ic-rows">
+                  <li><span class="ic-name">internet</span><span class="ic-out">not needed</span></li>
+                  <li><span class="ic-name">uploads</span><span class="ic-out">none</span></li>
+                  <li><span class="ic-name">account</span><span class="ic-out">none</span></li>
+                  <li><span class="ic-name">tracking</span><span class="ic-out">none</span></li>
+                </ul>
+              </div>
+            </article>
+          </div>
+          <div class="box-front" aria-hidden="true"><span>tiddybuddy</span></div>
+        </div>
+      </div>
+    </section>
+
     <section class="fine" id="fine-print" aria-labelledby="fine-title">
       <div class="fine-inner">
         <h2 class="section-title" id="fine-title">the fine print, in big print.</h2>
@@ -170,7 +267,7 @@
           <span>Download for Windows</span>
           <span class="btn-icon" aria-hidden="true"><span class="arrow">&darr;</span><span class="arrow arrow-next">&darr;</span></span>
         </a>
-        <p class="finale-note">Free. No account, no ads.</p>
+        <p class="finale-note">Free. No account, no ads, nothing uploaded.</p>
       </div>
       <div class="finale-bar">
         <a class="wordmark" href="/">tiddybuddy</a>

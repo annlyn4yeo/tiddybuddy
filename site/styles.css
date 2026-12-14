@@ -495,14 +495,208 @@ section[id] { scroll-margin-top: 96px; }
 }
 
 /* =====================================================================
+   The deal (DESIGN.md 9.4): one messy pile of word cards, dealt out into a line
+   ===================================================================== */
+.deal { position: relative; overflow-x: clip; background: var(--lime); color: var(--fixed-ink); } /* same in day and night */
+.deal-stage {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 160px var(--gutter);
+  display: grid; place-items: center;
+}
+/* Sized so "with tiddybuddy." fills the container: it is 8.55em wide (measured); 8.8 leaves
+   room for a Windows scrollbar, which 100vw includes. */
+.deal-title {
+  margin: 0;
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 0.1em 0.14em;
+  font: 600 clamp(44px, calc(min(100vw - var(--gutter) * 2, var(--max)) / 8.8), 176px)/1 var(--display);
+  letter-spacing: -0.04em;
+}
+.deal-br { flex-basis: 100%; }
+.deal-card { position: relative; z-index: calc(10 - var(--i)); will-change: transform; } /* "make" tops the pile */
+.deal-face {
+  display: block;
+  padding: 0.04em 0.2em 0.12em;
+  border-radius: 0.18em;
+  background: var(--c); color: var(--fixed-ink);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.45), 0 0.2em 0.3em -0.2em color-mix(in srgb, var(--c) 70%, #14110F);
+  transition: transform 300ms var(--glide);
+}
+.deal-card.brand .deal-face { color: #FFF8EC; }
+.deal-card.inverse .deal-face { color: var(--lime); } /* "tidy": a Lime card would vanish on Lime */
+/* Hover: the card lifts and leans back toward its angle in the pile. Mouse only. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .deal-card:hover .deal-face { transform: translateY(-0.06em) rotate(calc(var(--pr) * 0.25)); }
+}
+
+/* The pile: every card sits at the title's middle (--px, --py from finale.js), shoved and tilted. */
+@keyframes deal {
+  from { transform: translate(calc(var(--px, 0px) + var(--jx)), calc(var(--py, 0px) + var(--jy))) rotate(var(--pr)); }
+}
+/* Phones, Firefox, short screens: dealt once when it comes into view, with a little bounce. */
+.deal[data-deal="timed"] .deal-card { transform: translate(calc(var(--px, 0px) + var(--jx)), calc(var(--py, 0px) + var(--jy))) rotate(var(--pr)); }
+.deal[data-deal="timed"].dealt .deal-card {
+  transform: none;
+  transition: transform 640ms var(--snap);
+  transition-delay: calc(120ms + var(--i) * 90ms);
+}
+/* Desktop: the stage holds still while your scroll deals the cards, one after another.
+   glide, not snap: wherever the scroll stops, no card is ever past its place.
+   Must match DEAL_PIN in finale.js. */
+@supports (animation-timeline: view()) {
+  @media (min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+    .deal { height: 170vh; view-timeline: --deal block; }
+    .deal-stage { position: sticky; top: 0; height: 100dvh; padding-top: 96px; padding-bottom: 48px; }
+    .deal-card {
+      animation: deal both;
+      animation-timing-function: var(--glide);
+      animation-timeline: --deal;
+      animation-range: contain calc(4% + var(--i) * 11%) contain calc(30% + var(--i) * 11%); /* last card lands at 74% */
+    }
+  }
+}
+@media (max-width: 767px) {
+  .deal-stage { padding: 96px var(--gutter); }
+  .deal-title { font-size: calc((100vw - var(--gutter) * 2) / 6.7); } /* "make it tidy" is 6.4em, plus scrollbar room */
+}
+
+/* =====================================================================
+   The other chores (DESIGN.md 9.5): an index card box
+   ===================================================================== */
+.extras-stage {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 160px var(--gutter) 32px; /* the fine print's own top padding follows on the same Ink */
+}
+/* Overlap the fine print by 1px: they meet at a fractional pixel, which let the cream page show through as a hairline. */
+.extras { margin-bottom: -1px; }
+.extras .section-title { max-width: 12ch; }
+.extras-lede { margin: 20px 0 0; font: 500 20px/1.5 var(--text); max-width: 30ch; color: color-mix(in srgb, var(--fp-ink) 72%, var(--fp-bg)); }
+
+/* One index card: a divider tab in its file-type colour, a coloured top rule, ruled paper.
+   Always cream paper with dark ink, also in dark mode (it's a real card, like the receipt). */
+.cards { display: grid; gap: 72px; margin-top: 72px; }
+.icard { position: relative; color: var(--fixed-ink); }
+.ic-tab {
+  position: absolute; bottom: 100%; left: calc(24px + var(--i) * 17%);
+  padding: 9px 20px 8px; border-radius: 12px 12px 0 0;
+  background: var(--c); font: 700 14px/1.2 var(--text); white-space: nowrap;
+}
+.ic-face {
+  height: 100%; padding: 30px 36px 36px; border-radius: 6px 6px 18px 18px;
+  border-top: 12px solid var(--c);
+  background: #FFFCF4;
+  box-shadow: inset 0 -1px 0 rgb(20 17 15 / 0.08), 0 24px 48px -28px rgb(0 0 0 / 0.7);
+}
+.ic-face h3 { margin: 0; font: 600 clamp(30px, 2.9vw, 44px)/1 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.ic-face p { margin: 12px 0 0; font-size: 16px; line-height: 1.5; color: #5E564E; max-width: 46ch; }
+/* Ruled lines like a real index card: each row sits on a faint blue rule. */
+.ic-rows { margin: 22px 0 0; padding: 0; list-style: none; border-top: 1px solid rgb(45 60 245 / 0.16); }
+.ic-rows li {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 6px 20px; flex-wrap: wrap;
+  padding: 11px 0 10px; border-bottom: 1px solid rgb(45 60 245 / 0.16);
+}
+.ic-name { font: 500 14px/1.35 var(--mono); overflow-wrap: anywhere; }
+.ic-out { font: 700 14px/1.35 var(--text); white-space: nowrap; }
+.gone .ic-name { text-decoration: line-through; text-decoration-thickness: 1.5px; color: #8A8178; }
+.box-front { display: none; }
+
+/* Stand up once on view (phones, small screens, browsers without scroll-driven animation):
+   the card starts tipped back on its bottom edge and swings up (snap: a small overshoot). */
+/* perspective() sits in each card's own transform: one perspective on the tall column would view
+   the top cards from below and the bottom ones from above. */
+.cardbox.stand .icard { transform-origin: 50% 100%; }
+.cardbox.stand .icard:not(.up) { opacity: 0; transform: perspective(1000px) rotateX(62deg); }
+.cardbox.stand .icard.up { transform: perspective(1000px) rotateX(0deg); transition: opacity 200ms var(--glide), transform 700ms var(--snap); }
+
+/* Desktop: the box. The stage pins; one registered number, --p (0 to 4), runs with the scroll and
+   every card works out its own flip (--f, 0 to 1) and depth in the stack (--d) from it. */
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+@supports (animation-timeline: view()) {
+  @media (min-width: 1024px) and (min-height: 600px) and (prefers-reduced-motion: no-preference) {
+    .extras { height: 360vh; view-timeline: --extras block; }
+    .extras-stage {
+      position: sticky; top: 0; height: 100vh; padding-block: 0;
+      display: grid; grid-template-columns: 4fr 7fr; gap: 64px; align-items: center;
+      padding-top: 40px; /* centres the box below the nav pill */
+    }
+    .cardbox {
+      --ch: clamp(410px, 50vh, 440px); --step: 24px;
+      position: relative; height: calc(var(--ch) + 4 * var(--step) + 40px);
+      perspective: 1700px; perspective-origin: 50% 10%;
+      animation: cards linear both; animation-timeline: --extras; animation-range: contain 0% contain 100%;
+    }
+    /* Holds between the flips give each card time to be read. --p moves in step with the scroll
+       (linear); the easing is done per card below with a smoothstep, which starts and ends at zero
+       speed, so a card eases out of its hold instead of lurching (glide starts at full speed). */
+    @keyframes cards {
+      0%, 8% { --p: 0; }
+      22%, 30% { --p: 1; }
+      44%, 52% { --p: 2; }
+      66%, 74% { --p: 3; }
+      88%, 100% { --p: 4; }
+    }
+    .cards { position: absolute; inset: 0; margin: 0; display: block; transform-style: preserve-3d; }
+    .icard {
+      --t: clamp(0, var(--p) - var(--i), 1);
+      --f: calc(var(--t) * var(--t) * (3 - 2 * var(--t))); /* smoothstep of --t */
+      --d: max(0, var(--i) - var(--p));
+      position: absolute; left: 0; right: 0; bottom: 0; height: var(--ch);
+      transform-origin: 50% 100%; backface-visibility: hidden;
+      /* Cards further back sit a step higher (their tabs and colour rules peek over) and deeper. */
+      transform: translateY(calc(var(--d) * var(--step) * -1)) translateZ(calc(var(--d) * -40px)) rotateX(calc(var(--f) * -100deg));
+      opacity: calc(1 - clamp(0, (var(--f) - 0.6) * 4, 1));
+    }
+    .box-front {
+      display: grid; place-items: center;
+      position: absolute; left: -20px; right: -20px; bottom: -24px; height: 80px;
+      border-radius: 10px 10px 28px 28px;
+      background: #2E2722; box-shadow: inset 0 1px 0 rgb(255 248 236 / 0.12), 0 30px 50px -30px rgb(0 0 0 / 0.8);
+      transform: translateZ(60px);
+    }
+    .box-front span { padding: 6px 14px; border-radius: 4px; background: #E9DFCC; color: var(--fixed-ink); font: 500 12px/1 var(--mono); }
+    /* The cards behind wait until the front card is a third of the way over, then step up
+       (smoothstep again): they move into the space it leaves, not while it still covers them.
+       --k: cards already gone, --a: how far the stack has stepped up for the current flip. */
+    @supports (width: round(down, 1px, 1px)) {
+      .icard {
+        --k: round(down, var(--p), 1);
+        --s: clamp(0, (var(--p) - var(--k) - 0.33) * 1.5, 1);
+        --a: calc(var(--s) * var(--s) * (3 - 2 * var(--s)));
+        --d: max(0, var(--i) - var(--k) - var(--a));
+      }
+    }
+    .ic-face { position: relative; padding-bottom: 72px; } /* the rows end above the box's front */
+    /* Shade: tipping toward you turns the card's face away from the light, so it darkens as it goes. */
+    .ic-face::after {
+      content: ""; position: absolute; inset: -12px 0 0; border-radius: inherit; pointer-events: none; /* -12px: the colour rule too */
+      background: linear-gradient(rgb(20 17 15 / 0.45), rgb(20 17 15 / 0.12));
+      opacity: var(--f); will-change: opacity; /* own layer: the shade changes without repainting the card */
+    }
+    .ic-tab { box-shadow: inset 0 0 0 99px rgb(20 17 15 / calc(var(--f) * 0.4)); } /* the tab darkens with its card */
+  }
+}
+
+@media (max-width: 767px) {
+  .extras-stage { padding: 96px var(--gutter) 24px; }
+  .extras-lede { font-size: 18px; }
+  .cards { gap: 64px; margin-top: 64px; }
+  .ic-tab { left: 18px; font-size: 13px; padding: 8px 16px 7px; }
+  .ic-face { padding: 24px 20px 26px; }
+  .ic-rows li { flex-direction: column; gap: 2px; }
+}
+
+/* =====================================================================
    The fine print, in big print (DESIGN.md 9.3)
    ===================================================================== */
-.fine {
-  --fp-bg: #14110F; --fp-ink: #FFF8EC;
+/* The chores (9.5) share the fine print's Ink (owner 2026-12-14): one dark run up to the footer.
+   --cobalt-text: the light focus ring, since #2D3CF5 barely shows on Ink. */
+.extras, .fine {
+  --fp-bg: #14110F; --fp-ink: #FFF8EC; --cobalt-text: #7A85FF;
   --fp-line: 1px solid color-mix(in srgb, var(--fp-ink) 14%, transparent);
   background: var(--fp-bg); color: var(--fp-ink);
 }
-@media (prefers-color-scheme: dark) { .fine { --fp-bg: #1E1A17; } }
+@media (prefers-color-scheme: dark) { .extras, .fine { --fp-bg: #1E1A17; } }
 .fine-inner {
   max-width: calc(var(--max) + var(--gutter) * 2);
   margin: 0 auto;

@@ -54,6 +54,8 @@ body::after {
 
 a { color: inherit; }
 :focus-visible { outline: 3px solid var(--cobalt-text); outline-offset: 3px; border-radius: 999px; }
+/* Menu links (#how, #fine-print) stop below the floating nav pill. */
+section[id] { scroll-margin-top: 96px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ---------- Nav pill (the only blurred thing on the site) ---------- */
@@ -492,12 +494,189 @@ a { color: inherit; }
   .slot { margin: 0 -8px; }
 }
 
+/* =====================================================================
+   The fine print, in big print (DESIGN.md 9.3)
+   ===================================================================== */
+.fine {
+  --fp-bg: #14110F; --fp-ink: #FFF8EC;
+  --fp-line: 1px solid color-mix(in srgb, var(--fp-ink) 14%, transparent);
+  background: var(--fp-bg); color: var(--fp-ink);
+}
+@media (prefers-color-scheme: dark) { .fine { --fp-bg: #1E1A17; } }
+.fine-inner {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 128px var(--gutter) 160px;
+}
+.fine .section-title { max-width: 12ch; }
+.fine-list { list-style: none; margin: 64px 0 0; padding: 0; position: relative; }
+/* The row lines run under the questions only, so an answer in the margin never crosses one. */
+.fine-row { position: relative; }
+.fine-row:last-child { border-bottom: var(--fp-line); }
+.fine-q { margin: 0; font: inherit; width: 58%; border-top: var(--fp-line); }
+.fine-q button {
+  width: 100%;
+  display: flex; align-items: center; justify-content: space-between; gap: 32px;
+  padding: 28px 0;
+  border: 0; background: none; color: inherit; text-align: left; cursor: pointer;
+  font: 600 clamp(28px, 3.3vw, 48px)/1.08 var(--display); letter-spacing: -0.02em;
+  -webkit-tap-highlight-color: transparent;
+}
+.fine-q button:focus-visible { outline-offset: 6px; border-radius: 12px; }
+
+/* The highlighter: a Lime stroke swiped across the line you're reading. */
+.hl { position: relative; z-index: 0; display: inline-block; padding: 0.04em 0.12em; margin-left: -0.12em; }
+.hl::before {
+  content: ""; position: absolute; z-index: -1; inset: 0.06em 0 0.02em;
+  border-radius: 6px;
+  background: var(--lime);
+  transform: rotate(-1deg) scaleX(0); transform-origin: 0 50%;
+  transition: transform 400ms var(--glide);
+}
+.fine-row.open .hl::before { transform: rotate(-1deg) scaleX(1); }
+/* The text turns Ink exactly where the stroke has reached: a dark copy (finale.js adds it)
+   is uncovered from the left on the same curve as the stroke. */
+.ink {
+  position: absolute; inset: 0; padding: inherit;
+  color: var(--fixed-ink);
+  clip-path: inset(-0.2em 100% -0.2em 0);
+  transition: clip-path 400ms var(--glide);
+}
+.fine-row.open .ink { clip-path: inset(-0.2em 0); }
+
+.plus {
+  flex: none; display: grid; place-items: center;
+  width: 48px; height: 48px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fp-ink) 30%, transparent);
+  font: 400 30px/1 var(--text);
+  transition: transform 320ms var(--snap), background-color 200ms var(--glide), color 200ms var(--glide), box-shadow 200ms var(--glide);
+}
+.fine-row.open .plus { transform: rotate(45deg); background: var(--lime); color: var(--fixed-ink); box-shadow: none; }
+.fine-q button:active .plus { transform: scale(0.92); }
+.fine-row.open .fine-q button:active .plus { transform: rotate(45deg) scale(0.92); }
+@media (hover: hover) and (pointer: fine) {
+  .fine-row:not(.open) .fine-q button:hover .plus { background: color-mix(in srgb, var(--fp-ink) 10%, transparent); }
+}
+
+/* Answers. Without JavaScript every answer simply shows under its row. */
+.fine-a p { margin: 0; font: 400 18px/1.6 var(--text); max-width: 38ch; color: color-mix(in srgb, var(--fp-ink) 86%, var(--fp-bg)); }
+.fine-a { padding: 0 0 28px; }
+/* With JavaScript, on desktop: the open row's answer sits in the right margin beside it,
+   so opening a row never changes the page's height. */
+@media (min-width: 1024px) {
+  .fine.ready .fine-row:last-child { border-bottom: 0; }
+  .fine.ready .fine-row:last-child .fine-q { border-bottom: var(--fp-line); }
+  .fine.ready .fine-a {
+    position: absolute; top: 34px; left: calc(58% + 64px); right: 0;
+    padding: 0;
+    opacity: 0; visibility: hidden; transform: translateX(16px);
+    transition: opacity 200ms var(--glide), transform 400ms var(--glide), visibility 0s linear 200ms;
+  }
+  .fine.ready .fine-row.open .fine-a {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity 260ms var(--glide) 80ms, transform 420ms var(--glide) 80ms, visibility 0s;
+  }
+}
+/* Phones and tablets: the answer opens under its row and its text fades up. */
+@keyframes fine-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fine-fade { from { opacity: 0; } }
+@media (max-width: 1023px) {
+  .fine-q { width: 100%; }
+  .fine-q button { padding: 24px 0; gap: 20px; }
+  .fine.ready .fine-a { display: none; }
+  .fine.ready .fine-row.open .fine-a { display: block; }
+  .fine.ready .fine-row.open .fine-a p { animation: fine-in 320ms var(--glide) both; }
+  .fine-inner { padding: 96px var(--gutter) 112px; }
+  .fine-list { margin-top: 40px; }
+  .plus { width: 40px; height: 40px; font-size: 26px; }
+}
+
+/* =====================================================================
+   The big footer (DESIGN.md 9.3)
+   ===================================================================== */
+.finale { background: var(--cobalt); color: #FFF8EC; overflow: clip; }
+.finale-inner {
+  max-width: calc(var(--max) + var(--gutter) * 2);
+  margin: 0 auto;
+  padding: 160px var(--gutter) 32px;
+}
+/* Fills the width: 5.4 = width of "make it tidy." in em (measured 5.3, plus a hair of air). */
+.finale-title {
+  margin: 0;
+  font: 600 clamp(48px, calc(min(100vw - var(--gutter) * 2, var(--max)) / 5.4), 256px)/0.9 var(--display);
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+.finale-title .word { display: inline-block; white-space: nowrap; }
+.finale-title .ch { display: inline-block; }
+.finale-title .chi { display: inline-block; }
+.finale-foot { margin-top: 56px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+.finale-note { margin: 0; font: 500 18px/1.4 var(--text); }
+.btn-lime {
+  padding: 0 10px 0 28px;
+  background: var(--lime); color: var(--fixed-ink);
+  box-shadow: 0 24px 44px -24px color-mix(in srgb, var(--fixed-ink) 55%, transparent);
+}
+.btn-lime .btn-icon { background: var(--fixed-ink); color: var(--lime); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-lime:hover .arrow { transition: transform 420ms var(--glide); transform: translateY(160%); }
+  .btn-lime:hover .arrow-next { transition: transform 420ms var(--glide) 60ms; transform: none; }
+}
+.finale-bar {
+  margin-top: 128px; padding-top: 24px;
+  display: flex; justify-content: space-between; align-items: center; gap: 24px;
+  border-top: 1px solid color-mix(in srgb, #FFF8EC 22%, transparent);
+}
+.finale-bar .wordmark { color: #FFF8EC; }
+.finale-link { font: 500 15px/1 var(--text); text-decoration: none; color: #FFF8EC; }
+@media (hover: hover) and (pointer: fine) { .finale-link:hover { text-decoration: underline; text-underline-offset: 4px; } }
+
+/* The headline arrives messy and tidies itself (finale.js sets --x, --y, --r, --i per letter). */
+@keyframes tidy-up {
+  from { transform: translate(var(--x), var(--y)) rotate(var(--r)); }
+  to { transform: none; }
+}
+.finale[data-tidy="timed"] .ch { transform: translate(var(--x), var(--y)) rotate(var(--r)); }
+.finale[data-tidy="timed"].tidied .ch {
+  transform: none;
+  transition: transform 720ms var(--snap);
+  transition-delay: calc(var(--i) * 38ms);
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Timed by the whole footer arriving: it is the last thing on the page, so "fully in"
+       (entry 100%) is the page bottom on any screen, and the last letter lands there. */
+    .finale[data-tidy="scroll"] { view-timeline: --finale block; }
+    .finale[data-tidy="scroll"] .ch {
+      animation: tidy-up both;
+      animation-timing-function: var(--glide); /* no overshoot: wherever the scroll stops, letters are never past straight */
+      animation-timeline: --finale;
+      animation-range: entry calc(20% + var(--i) * 3%) entry calc(70% + var(--i) * 3%); /* --i is 0..10 */
+    }
+  }
+}
+@media (max-width: 767px) {
+  .finale-inner { padding-top: 112px; }
+  .finale-foot { margin-top: 40px; }
+  .finale-bar { margin-top: 96px; }
+}
+
 /* ---------- Reduced motion: no movement, gentle fades only ---------- */
 @media (prefers-reduced-motion: reduce) {
   .swap .w, .lbl, .f-front, .f-count { transition: opacity 150ms linear !important; transform: none !important; filter: none !important; }
   .arrow, .arrow-next { transition: none !important; }
-  .btn-primary:hover .arrow { transform: none !important; }
-  .btn-primary:hover .arrow-next { transform: translateY(-160%) !important; }
+  .btn-primary:hover .arrow, .btn-lime:hover .arrow { transform: none !important; }
+  .btn-primary:hover .arrow-next, .btn-lime:hover .arrow-next { transform: translateY(-160%) !important; }
+  .hl::before { transition: opacity 150ms linear; transform: rotate(-1deg); opacity: 0; }
+  .fine-row.open .hl::before { opacity: 1; }
+  .ink { clip-path: none; opacity: 0; transition: opacity 150ms linear; }
+  .fine-row.open .ink { opacity: 1; }
+  .plus { transition: background-color 150ms linear, color 150ms linear; }
+  .fine-row.open .plus { transform: rotate(45deg); }
+  .fine-q button:active .plus { transform: none; }
+  .fine-row.open .fine-q button:active .plus { transform: rotate(45deg); }
+  .fine.ready .fine-a { transform: none; } /* desktop: the margin note fades in without sliding */
+  .fine.ready .fine-row.open .fine-a p { animation-name: fine-fade; } /* phones: fade, no rise */
   .swap-b .w { opacity: 0; }
   .hero[data-state="clean"] .swap-a .w { opacity: 0; }
   .hero[data-state="clean"] .swap-b .w { opacity: 1; }

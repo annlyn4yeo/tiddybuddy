@@ -64,6 +64,8 @@ function setUp() {
 
   // ---------- Text swap with a 2px blur crossfade ----------
   function swap(el, text, tone) {
+    // A swap still fading must not finish after this one (a double-click ended on the wrong text).
+    el.getAnimations().forEach((a) => a.cancel());
     const apply = () => {
       el.textContent = text;
       if (tone) el.dataset.tone = tone; else delete el.dataset.tone;

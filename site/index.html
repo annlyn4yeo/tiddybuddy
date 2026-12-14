@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/hero.js"></script>
   <script type="module" src="/receipt.js"></script>
+  <script type="module" src="/finale.js"></script>
 </head>
 <body>
   <header class="nav-wrap">
@@ -18,8 +19,7 @@
       <a class="wordmark" href="/">tiddybuddy</a>
       <ul class="nav-links">
         <li><a href="#how">How it works</a></li>
-        <li><a href="#safety">Safety</a></li>
-        <li><a href="#faq">FAQ</a></li>
+        <li><a href="#fine-print">Fine print</a></li>
       </ul>
       <a class="nav-cta" href="https://github.com/annlyn4yeo/tiddybuddy/releases/latest/download/tiddybuddy-setup.exe">Download</a>
     </nav>
@@ -135,6 +135,48 @@
       </div>
       <p class="sr-only" id="how-announce" aria-live="polite"></p>
     </section>
+    <!-- The fine print, in big print (DESIGN.md 9.3): the FAQ, as four short questions. -->
+    <section class="fine" id="fine-print" aria-labelledby="fine-title">
+      <div class="fine-inner">
+        <h2 class="section-title" id="fine-title">the fine print, in big print.</h2>
+        <ul class="fine-list" id="fine-list">
+          <li class="fine-row">
+            <h3 class="fine-q"><button type="button" id="fq1" aria-expanded="false" aria-controls="fa1"><span class="hl">does it ever delete files?</span><span class="plus" aria-hidden="true">+</span></button></h3>
+            <div class="fine-a" id="fa1" role="region" aria-labelledby="fq1"><p>Never for good. Duplicates and junk go to the Recycle Bin, and Undo brings them back. On drives without a Recycle Bin, such as most USB sticks, it doesn't remove anything at all.</p></div>
+          </li>
+          <li class="fine-row">
+            <h3 class="fine-q"><button type="button" id="fq2" aria-expanded="false" aria-controls="fa2"><span class="hl">what won't it touch?</span><span class="plus" aria-hidden="true">+</span></button></h3>
+            <div class="fine-a" id="fa2" role="region" aria-labelledby="fq2"><p>Windows, Program Files, AppData and code projects are off limits before anything moves. A folder that looks like an app or a saved web page is left alone, and it tells you why.</p></div>
+          </li>
+          <li class="fine-row">
+            <h3 class="fine-q"><button type="button" id="fq3" aria-expanded="false" aria-controls="fa3"><span class="hl">is it free?</span><span class="plus" aria-hidden="true">+</span></button></h3>
+            <div class="fine-a" id="fa3" role="region" aria-labelledby="fq3"><p>Yes. Free to download and use, with no account and no ads.</p></div>
+          </li>
+          <li class="fine-row">
+            <h3 class="fine-q"><button type="button" id="fq4" aria-expanded="false" aria-controls="fa4"><span class="hl">why does Windows warn?</span><span class="plus" aria-hidden="true">+</span></button></h3>
+            <div class="fine-a" id="fa4" role="region" aria-labelledby="fq4"><p>The installer isn't code-signed yet, so Windows doesn't recognise it and shows “Windows protected your PC”. Click More info, then Run anyway.</p></div>
+          </li>
+        </ul>
+      </div>
+    </section>
   </main>
+
+  <!-- The big footer (DESIGN.md 9.3): the headline tidies itself as it scrolls in. -->
+  <footer class="finale" id="finale" aria-labelledby="finale-title">
+    <div class="finale-inner">
+      <h2 class="finale-title" id="finale-title">make it tidy.</h2>
+      <div class="finale-foot">
+        <a class="btn btn-lime" href="https://github.com/annlyn4yeo/tiddybuddy/releases/latest/download/tiddybuddy-setup.exe">
+          <span>Download for Windows</span>
+          <span class="btn-icon" aria-hidden="true"><span class="arrow">&darr;</span><span class="arrow arrow-next">&darr;</span></span>
+        </a>
+        <p class="finale-note">Free. No account, no ads.</p>
+      </div>
+      <div class="finale-bar">
+        <a class="wordmark" href="/">tiddybuddy</a>
+        <a class="finale-link" href="https://github.com/annlyn4yeo/tiddybuddy">GitHub</a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

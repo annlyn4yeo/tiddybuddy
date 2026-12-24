@@ -59,19 +59,22 @@ const FOLDERS = [
 
 // d: desktop spot [x share of width, y share of the free zone, tilt, zone]
 //    zone "R" = between the headline's second line and the folders,
+//    zone "H" = lapping onto the headline (y in heights of its second line: 0 top, 1 bottom),
 //    zone "L" = under the headline, above the text (falls back to `alt` if too short).
 // m: phone/tablet spot inside the desk box [x share, y share, tilt]. null = not shown.
 const FILES = [
-  // A real heap in the middle (overlapping), a few strays, one card leaning on "scene."
-  { name: "IMG_2041.jpg", ext: ".jpg", size: "3.1 MB", type: "images", d: [0.77, 0.0, -8, "R"], m: [0.28, 0.17, -7] },
-  { name: "setup (3).exe", ext: ".exe", size: "84 MB", type: "installers", d: [0.91, 0.22, 11, "R"], m: [0.72, 0.16, 8] },
-  { name: "taxes_FINAL_v2.pdf", ext: ".pdf", size: "412 KB", type: "documents", d: [0.55, 0.52, 6, "R"], m: [0.5, 0.38, -3] },
-  { name: "holiday_edit_REAL.mp4", ext: ".mp4", size: "1.2 GB", type: "videos", d: [0.63, 0.34, -12, "R"], m: null },
-  { name: "Screenshot (14).png", ext: ".png", size: "860 KB", type: "images", d: [0.7, 0.64, 8, "R"], m: [0.27, 0.57, 10] },
-  { name: "voice memo 14.m4a", ext: ".m4a", size: "5.6 MB", type: "audio", d: [0.88, 0.76, -6, "R"], m: null },
-  { name: "CV new new.docx", ext: ".docx", size: "48 KB", type: "documents", d: [0.59, 0.86, -3, "R"], m: [0.73, 0.54, -9] },
-  { name: "driver_update_v2.msi", ext: ".msi", size: "31 MB", type: "installers", d: [0.12, 0.82, -7, "L"], alt: [0.78, 0.98], m: [0.5, 0.64, 5] },
-  { name: "IMG_2042 copy.jpg", ext: ".jpg", size: "2.9 MB", type: "images", d: [0.3, 0.4, 13, "L"], alt: [0.46, 0.82], m: null },
+  // Spread over the whole desk, but unevenly: gaps differ, tilts run from barely to a lot, a couple
+  // overlap, and cards of one colour sit apart. Three lap onto the headline (owner's
+  // choice), over parts of letters only, so it still reads.
+  { name: "IMG_2041.jpg", ext: ".jpg", size: "3.1 MB", type: "images", d: [0.925, 0.32, 17, "H"], m: [0.28, 0.17, -7] },
+  { name: "setup (3).exe", ext: ".exe", size: "84 MB", type: "installers", d: [0.762, 0.55, -11, "H"], m: [0.72, 0.16, 8] },
+  { name: "taxes_FINAL_v2.pdf", ext: ".pdf", size: "412 KB", type: "documents", d: [0.57, 0.4, -5, "R"], m: [0.5, 0.38, -3] },
+  { name: "holiday_edit_REAL.mp4", ext: ".mp4", size: "1.2 GB", type: "videos", d: [0.45, 0.88, 14, "R"], m: null },
+  { name: "Screenshot (14).png", ext: ".png", size: "860 KB", type: "images", d: [0.665, 0.77, 8, "R"], m: [0.27, 0.57, 10] },
+  { name: "voice memo 14.m4a", ext: ".m4a", size: "5.6 MB", type: "audio", d: [0.87, 0.74, -9, "R"], m: null },
+  { name: "driver_update_v2.msi", ext: ".msi", size: "31 MB", type: "installers", d: [0.09, 0.85, -14, "L"], alt: [0.66, 1], m: [0.5, 0.64, 5] },
+  { name: "IMG_2042 copy.jpg", ext: ".jpg", size: "2.9 MB", type: "images", d: [0.255, 1.3, 10, "H"], m: null },
+  { name: "CV new new.docx", ext: ".docx", size: "48 KB", type: "documents", d: [0.325, 0.85, -6, "L"], alt: [0.79, 0.55], m: [0.73, 0.54, -9] },
 ];
 // Order the pile lands in on load: scattered, not left to right.
 const TOSS_ORDER = [4, 0, 7, 2, 8, 5, 1, 6, 3];
@@ -157,18 +160,20 @@ function build() {
 }
 
 // Desktop spots depend on where the headline, the text and the folders actually are,
-// so the pile never covers the words or the buttons, whatever the screen size.
+// so the pile only touches the headline where we want it to, and never the text or buttons.
 function desktopZones() {
-  const l2 = boxOf(line2), ft = boxOf(foot), fo = boxOf(foldersEl);
+  const l2 = boxOf(line2), ft = boxOf(foot), fo = boxOf(foldersEl), txt = boxOf(foot.querySelector(".lede"));
   const rTop = l2.y + l2.h * 0.45, rBot = fo.y - CH * 0.42;
-  const lTop = l2.y + l2.h + CH * 0.42, lBot = ft.y - CH * 0.5;
+  const lTop = l2.y + l2.h + CH * 0.1, lBot = ft.y - CH * 0.68; // 0.68: room for a tilted corner
   const lRoom = lBot - lTop > CH * 0.15;
   return (f) => {
     let [fx, fy, rot, zone] = f.d;
     if (zone === "L" && !lRoom) { [fx, fy] = f.alt; zone = "R"; }
-    const top = zone === "L" ? lTop : rTop, bot = zone === "L" ? lBot : rBot;
+    const [top, bot] = { H: [l2.y, l2.y + l2.h], L: [lTop, lBot], R: [rTop, rBot] }[zone];
     const b = bounds();
-    return [clamp(fx * W, b.minX, b.maxX), clamp(top + fy * Math.max(0, bot - top), b.minY, b.maxY), rot];
+    const y = clamp(top + fy * Math.max(0, bot - top), b.minY, b.maxY);
+    const besideText = zone === "R" && y > ft.y - CH * 0.68; // low enough to cover the text: stay right of it
+    return [clamp(fx * W, besideText ? txt.x + txt.w + CW * 0.6 : b.minX, b.maxX), y, rot];
   };
 }
 
@@ -560,7 +565,9 @@ const resizer = new ResizeObserver(() => {
 });
 
 /* ---------- Start once the fonts are in (so every measurement is final) ---------- */
-Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 900))]).then(() => {
+// fonts.ready alone can be "ready" before the headline font was even asked for, so ask for it by name.
+const fontsIn = Promise.all([document.fonts.load('600 100px "Clash Display"'), document.fonts.ready]).catch(() => {});
+Promise.race([fontsIn, new Promise((r) => setTimeout(r, 900))]).then(() => {
   build();
   tossIn();
   resizer.observe(desk);

@@ -4,8 +4,20 @@
     {
       "name": "site",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "site"],
+      "runtimeArgs": [
+        "run",
+        "site"
+      ],
       "port": 5180
+    },
+    {
+      "name": "app",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 1420
     }
   ]
 }

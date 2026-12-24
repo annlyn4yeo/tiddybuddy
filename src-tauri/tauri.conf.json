@@ -13,10 +13,11 @@
     "windows": [
       {
         "title": "tiddybuddy",
-        "width": 960,
+        "width": 1000,
         "height": 680,
         "minWidth": 640,
-        "minHeight": 480
+        "minHeight": 480,
+        "visible": false
       }
     ],
     "security": {

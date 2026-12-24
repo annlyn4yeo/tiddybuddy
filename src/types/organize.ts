@@ -49,6 +49,12 @@ export interface RunSummary {
   putBack: number;
 }
 
+/** How far a running tidy-up or undo has got. */
+export interface Progress {
+  done: number;
+  total: number;
+}
+
 export interface UndoResult {
   restored: number;
   failed: FailedMove[];

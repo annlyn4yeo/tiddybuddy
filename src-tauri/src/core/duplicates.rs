@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 use serde::Serialize;
@@ -47,8 +48,13 @@ struct Candidate {
     loose: bool,
 }
 
-pub fn find_duplicates(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> io::Result<DuplicatePlan> {
-    let candidates = collect(root, &folder_allowed)?;
+/// `cancel`: set it to `true` from another thread to stop early, with an `Interrupted` error.
+pub fn find_duplicates(
+    root: &Path,
+    folder_allowed: impl Fn(&Path) -> bool,
+    cancel: &AtomicBool,
+) -> io::Result<DuplicatePlan> {
+    let candidates = collect(root, &folder_allowed, cancel)?;
 
     // Only files of the same size can be the same, so most files are never read.
     let mut by_size: HashMap<u64, Vec<Candidate>> = HashMap::new();
@@ -59,9 +65,10 @@ pub fn find_duplicates(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> i
     for same_size in by_size.into_values().filter(|group| group.len() > 1) {
         for c in same_size {
             // Can't read it (in use without sharing, say): it just isn't compared.
-            if let Ok(hash) = fingerprint(&c.path) {
+            if let Ok(hash) = fingerprint(&c.path, cancel) {
                 by_content.entry(hash).or_default().push(c);
             }
+            stop_if(cancel)?;
         }
     }
 
@@ -87,8 +94,12 @@ pub fn find_duplicates(root: &Path, folder_allowed: impl Fn(&Path) -> bool) -> i
     Ok(DuplicatePlan { root: root.display().to_string(), groups })
 }
 
+fn stop_if(cancel: &AtomicBool) -> io::Result<()> {
+    if cancel.load(Ordering::Relaxed) { Err(io::ErrorKind::Interrupted.into()) } else { Ok(()) }
+}
+
 /// Every file that may be compared.
-fn collect(root: &Path, folder_allowed: &impl Fn(&Path) -> bool) -> io::Result<Vec<Candidate>> {
+fn collect(root: &Path, folder_allowed: &impl Fn(&Path) -> bool, cancel: &AtomicBool) -> io::Result<Vec<Candidate>> {
     let entries = std::fs::read_dir(root)?.collect::<io::Result<Vec<_>>>()?;
     let (mut file_names, mut folder_names) = (HashSet::new(), HashSet::new());
     for entry in &entries {
@@ -117,6 +128,7 @@ fn collect(root: &Path, folder_allowed: &impl Fn(&Path) -> bool) -> io::Result<V
                     || (folder_allowed(e.path()) && e.metadata().is_ok_and(|m| !win::is_hidden_or_system(&m)))
             });
             for e in walk.flatten() {
+                stop_if(cancel)?;
                 if e.file_type().is_file()
                     && e.path().to_str().is_some()
                     && let Ok(meta) = e.metadata()
@@ -141,11 +153,12 @@ fn consider(path: PathBuf, meta: &Metadata, loose: bool, out: &mut Vec<Candidate
 }
 
 /// SHA-256 of the whole file. Two files with the same one have the same content.
-fn fingerprint(path: &Path) -> io::Result<[u8; 32]> {
+fn fingerprint(path: &Path, cancel: &AtomicBool) -> io::Result<[u8; 32]> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0; 64 * 1024];
     loop {
+        stop_if(cancel)?; // here too: one big video can take a minute to read
         let n = file.read(&mut buf)?;
         if n == 0 {
             return Ok(hasher.finalize().into());
@@ -183,7 +196,7 @@ mod tests {
         write(root, r"Tool\a.dat", "photo", 1); // inside a program: never touched
         write(root, r"Tool\helper.dll", "x", 1);
 
-        let plan = find_duplicates(root, |_| true).unwrap();
+        let plan = find_duplicates(root, |_| true, &AtomicBool::new(false)).unwrap();
         let p = |rel: &str| root.join(rel).display().to_string();
         assert_eq!(
             plan.groups,
@@ -193,5 +206,7 @@ mod tests {
                 DuplicateGroup { size: 9, keep: p("report (1).pdf"), extras: vec![p("report.pdf")] },
             ]
         );
+        let stopped = find_duplicates(root, |_| true, &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(stopped.kind(), io::ErrorKind::Interrupted, "Stop ends the search, not just one file");
     }
 }

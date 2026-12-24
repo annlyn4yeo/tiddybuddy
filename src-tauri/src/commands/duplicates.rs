@@ -4,19 +4,37 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
 use crate::commands::organize::{RunResult, blocking, trash_approved};
 use crate::core::duplicates::{DuplicatePlan, find_duplicates as find};
 use crate::db::Db;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::safety::{self, RealFs, SafetyPolicy};
+
+/// The "stop" switch for the running search. Not the scan's switch: a recount can run at the same time.
+#[derive(Default)]
+pub struct FindCancel(Arc<AtomicBool>);
 
 /// The preview: groups of identical files, and which copy of each stays. Changes nothing.
 #[tauri::command]
-pub async fn find_duplicates(path: String) -> AppResult<DuplicatePlan> {
-    blocking(move || plan(Path::new(&path))).await
+pub async fn find_duplicates(path: String, cancel: State<'_, FindCancel>) -> AppResult<DuplicatePlan> {
+    cancel.0.store(false, Ordering::Relaxed); // reset from any earlier Stop
+    let flag = cancel.0.clone();
+    blocking(move || match plan(Path::new(&path), &flag) {
+        Err(_) if flag.load(Ordering::Relaxed) => Err(AppError::Cancelled),
+        result => result,
+    })
+    .await
+}
+
+/// Ask the running search to stop. It then fails with `AppError::Cancelled`.
+#[tauri::command]
+pub fn cancel_find_duplicates(cancel: State<'_, FindCancel>) {
+    cancel.0.store(true, Ordering::Relaxed);
 }
 
 /// Send the extra copies the user left ticked to the Recycle Bin. Logged, so it can be undone.
@@ -30,17 +48,17 @@ pub async fn trash_duplicates(app: AppHandle, root: String, approved: Vec<String
     .await
 }
 
-fn plan(root: &Path) -> AppResult<DuplicatePlan> {
+fn plan(root: &Path, cancel: &AtomicBool) -> AppResult<DuplicatePlan> {
     safety::check_path(root)?;
     let root = dunce::canonicalize(root)?;
     let policy = SafetyPolicy::for_current_system();
-    Ok(find(&root, |folder| policy.check_subfolder(folder, &RealFs).is_ok())?)
+    Ok(find(&root, |folder| policy.check_subfolder(folder, &RealFs).is_ok(), cancel)?)
 }
 
 fn run_trash(conn: &rusqlite::Connection, root: &Path, approved: &[String]) -> AppResult<RunResult> {
     // The files are compared again here, so a file that changed since the preview
     // is no longer a duplicate and stays, and the copy kept from each group never goes.
-    let plan = plan(root)?;
+    let plan = plan(root, &AtomicBool::new(false))?; // once confirmed, there is no Stop
     let extras: HashSet<String> = plan.groups.into_iter().flat_map(|group| group.extras).collect();
     trash_approved(conn, "duplicates", Path::new(&plan.root), extras, approved)
 }
@@ -54,7 +72,7 @@ mod tests {
         if !downloads.exists() {
             return;
         }
-        let plan = plan(&downloads).unwrap();
+        let plan = plan(&downloads, &AtomicBool::new(false)).unwrap();
         let rel = |p: &str| p.strip_prefix(&plan.root).unwrap().trim_start_matches('\\').to_string();
         let groups: Vec<(String, Vec<String>)> =
             plan.groups.iter().map(|g| (rel(&g.keep), g.extras.iter().map(|e| rel(e)).collect())).collect();
@@ -93,14 +111,14 @@ mod tests {
         db::migrate(&mut conn).unwrap();
 
         let t = Instant::now();
-        let plan = plan(&root).unwrap();
+        let plan = plan(&root, &AtomicBool::new(false)).unwrap();
         let find_time = t.elapsed();
         let extras: Vec<String> = plan.groups.iter().flat_map(|g| g.extras.clone()).collect();
         let t = Instant::now();
         let run = run_trash(&conn, &root, &extras).unwrap();
         let trash_time = t.elapsed();
         let t = Instant::now();
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         let undo_time = t.elapsed();
 
         assert_eq!((plan.groups.len(), run.moved, undo.restored), (200, 200, 200));
@@ -121,7 +139,7 @@ mod tests {
 
         let mut conn = rusqlite::Connection::open_in_memory().unwrap();
         db::migrate(&mut conn).unwrap();
-        let plan = plan(&root).unwrap();
+        let plan = plan(&root, &AtomicBool::new(false)).unwrap();
         assert_eq!(plan.groups.len(), 1);
         assert_eq!(plan.groups[0].keep, root.join(r"Album\a.txt").display().to_string());
         let mut approved: Vec<String> =
@@ -152,7 +170,7 @@ mod tests {
         }
         assert!(root.join(r"Album\a.txt").exists() && root.join("keep me too.txt").exists() && root.join("c.txt").exists());
 
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         assert_eq!((undo.restored, undo.failed.len()), (2, 0), "{:?}", undo.failed);
         for name in ["a.txt", "b.txt", "c.txt"] {
             assert_eq!(fs::read_to_string(root.join(name)).unwrap(), unique, "{name} is back");

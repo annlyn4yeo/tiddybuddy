@@ -1,14 +1,137 @@
+/* tiddybuddy app. Every colour, size and curve here comes from DESIGN.md. */
 @import "tailwindcss";
 
+/* One copy of the font files, shared with the landing page. Vite bundles them, so the app works offline. */
+@font-face { font-family: "Clash Display"; src: url("../site/public/fonts/clash-display-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Satoshi"; src: url("../site/public/fonts/satoshi-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Satoshi"; src: url("../site/public/fonts/satoshi-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Satoshi"; src: url("../site/public/fonts/satoshi-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../site/public/fonts/jetbrains-mono-400-latin.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+
+/* ---------- Tokens (DESIGN.md section 2) ---------- */
+:root {
+  --paper: #FFF8EC; --card: #FFFFFF; --ink: #14110F; --muted: #6B635A; --line: #E8DDCB;
+  --cobalt: #2D3CF5; --cobalt-text: #2D3CF5; --lime: #D4FF3A;
+  --done: #17753F; --heads-up: #B5410C; --problem: #C41E1E;
+  --fixed-ink: #14110F; /* text on coloured fills: never flips with the theme */
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14110F; --card: #1E1A17; --ink: #FFF8EC; --muted: #B3AA9E; --line: #3A332D;
+    --cobalt-text: #7A85FF; --done: #5FD3A0; --heads-up: #FF9466; --problem: #FF7A7A;
+  }
+}
+
+/* Tailwind's own palette, sizes, radii and shadows are switched off, so only the design's can be used. */
 @theme {
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
+  --font-*: initial;
+}
+@theme inline {
+  --color-paper: var(--paper); --color-card: var(--card); --color-ink: var(--ink);
+  --color-muted: var(--muted); --color-line: var(--line); --color-cobalt: var(--cobalt);
+  --color-cobalt-text: var(--cobalt-text); --color-lime: var(--lime);
+  --color-done: var(--done); --color-heads-up: var(--heads-up); --color-problem: var(--problem);
+  --color-fixed-ink: var(--fixed-ink);
+  --color-on-cobalt: #FFFFFF;
+
+  --font-display: "Clash Display", "Satoshi", system-ui, sans-serif;
+  --font-sans: "Satoshi", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-weight-normal: 400; --font-weight-medium: 500; --font-weight-semibold: 600; --font-weight-bold: 700;
+
+  --text-figure: 40px; --text-figure--line-height: 1; --text-figure--letter-spacing: -0.02em;
+  --text-title: 32px; --text-title--line-height: 1.1; --text-title--letter-spacing: -0.02em;
+  --text-heading: 20px; --text-heading--line-height: 1.3; --text-heading--letter-spacing: -0.01em;
+  --text-body: 15px; --text-body--line-height: 1.5;
+  --text-hint: 13px; --text-hint--line-height: 1.45;
+
+  --radius-card: 20px; --radius-plate: 16px; --radius-tile: 12px; --radius-box: 6px;
+
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
+  --shadow-press: 0 14px 28px -14px color-mix(in srgb, var(--cobalt) 55%, transparent);
+  --shadow-tray: 0 30px 60px -30px color-mix(in srgb, var(--cobalt) 35%, transparent);
 }
 
 @layer base {
-  html {
-    color-scheme: light dark;
-  }
+  html, body, #root { height: 100%; }
   body {
-    @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+    @apply bg-paper font-sans text-body text-ink antialiased;
+    overflow: hidden; /* each page scrolls on its own */
   }
+  h1, h2, h3, p { text-wrap: pretty; }
+  .font-display { word-spacing: 0.1em; } /* Clash Display sets its words very close */
+  button, summary, label { user-select: none; }
+  button:not(:disabled), label { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--cobalt-text); outline-offset: 3px; }
+  * { scrollbar-color: color-mix(in srgb, var(--ink) 26%, transparent) transparent; }
+}
+
+@layer components {
+  /* A panel or line that appears because something changed: a short settle, once. */
+  .appear {
+    transition: opacity 300ms var(--ease-glide, cubic-bezier(0.32, 0.72, 0, 1)), transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    @starting-style { opacity: 0; transform: translateY(6px); }
+  }
+
+  /* ---------- The folder: the same object as on the landing page ----------
+     Two plates with sheets of paper between them. Open = the front leans out and
+     the sheets stand up. Closed = everything is inside. Only transforms move. */
+  .folder { position: relative; width: var(--fw, 80px); aspect-ratio: 10 / 9; --c: var(--line); --fr: 10px; perspective: 420px; }
+  .folder.lg { --fw: 104px; }
+  .folder.xl { --fw: 224px; --fr: 20px; perspective: 1100px; }
+  .folder > * { position: absolute; }
+  .folder-back { inset: 22% 0 0; border-radius: var(--fr); background: color-mix(in srgb, var(--c) 70%, #14110F); }
+  .folder-back::before { content: ""; position: absolute; left: 0; bottom: calc(100% - var(--fr)); width: 44%; height: calc(var(--fr) * 1.7); border-radius: calc(var(--fr) * 0.7) calc(var(--fr) * 0.7) 0 0; background: inherit; }
+  .folder-sheet {
+    left: 9%; right: 9%; top: 14%; bottom: 14%; border-radius: calc(var(--fr) * 0.6);
+    background: var(--s, #FFFCF4);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, #14110F 10%, transparent);
+    transform: translateY(18%); /* tucked in, behind the front plate */
+    transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition-delay: var(--d, 0ms);
+  }
+  .folder-front {
+    inset: auto 0 0; height: 64%; border-radius: var(--fr); padding: 0 10px 8px;
+    display: flex; align-items: flex-end;
+    background: var(--c); color: var(--fixed-ink);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4);
+    transform-origin: 50% 100%;
+    transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1);
+    transition-delay: var(--d, 0ms);
+  }
+  .folder.open .folder-front { transform: rotateX(-34deg); }
+  .folder.open .folder-sheet { transform: translateY(-8%) rotate(var(--r, 0deg)); }
+  .folder.plain { --c: var(--line); }
+  .folder.plain .folder-back { background: color-mix(in srgb, var(--ink) 30%, var(--line)); }
+  .folder.plain .folder-front { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card) 40%, transparent); }
+  /* Quick picks: a folder that's bursting. Pointing at it lifts the papers a little more. */
+  .folder.xl.open .folder-sheet { transform: translate(var(--x, 0), -14%) rotate(var(--r, 0deg)); }
+  @media (hover: hover) and (pointer: fine) {
+    .opens-folder:hover .folder.xl .folder-front { transform: rotateX(-46deg); }
+    .opens-folder:hover .folder.xl .folder-sheet { transform: translate(var(--x, 0), -24%) rotate(calc(var(--r, 0deg) * 1.5)); }
+  }
+
+  /* The type bar's pieces slide open once when a scan finishes. */
+  .bar-piece {
+    transform-origin: 0 50%;
+    transition: transform 400ms cubic-bezier(0.32, 0.72, 0, 1), opacity 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    @starting-style { transform: scaleX(0.4); opacity: 0; }
+  }
+
+  dialog.sheet {
+    transition: opacity 300ms cubic-bezier(0.32, 0.72, 0, 1), transform 300ms cubic-bezier(0.32, 0.72, 0, 1);
+    @starting-style { opacity: 0; transform: scale(0.98); }
+  }
+  dialog.sheet::backdrop { background: color-mix(in srgb, #14110F 45%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; transition-delay: 0ms !important; animation: none !important; }
 }

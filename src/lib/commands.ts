@@ -10,12 +10,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
 import type { DuplicatePlan } from "../types/duplicates";
 import type { JunkPlan } from "../types/junk";
-import type { OrganizePlan, RunResult, RunSummary, UndoResult } from "../types/organize";
+import type { OrganizePlan, Progress, RunResult, RunSummary, UndoResult } from "../types/organize";
 import type { FolderSummary } from "../types/scan";
 
 /** Opens the native Windows folder picker. Resolves to `null` if cancelled. */
 export async function pickFolder(): Promise<string | null> {
-  const selected = await open({ directory: true, multiple: false, title: "Choose a folder to scan" });
+  const selected = await open({ directory: true, multiple: false, title: "Choose a folder to tidy" });
   return typeof selected === "string" ? selected : null;
 }
 
@@ -27,9 +27,14 @@ export { desktopDir, downloadDir } from "@tauri-apps/api/path";
  * a few times a second. Rejects with kind "cancelled" after `cancelScan()`.
  */
 export function scanFolder(path: string, onProgress: (filesScanned: number) => void): Promise<FolderSummary> {
-  const channel = new Channel<number>();
-  channel.onmessage = onProgress;
-  return invoke<FolderSummary>("scan_folder", { path, onProgress: channel });
+  return invoke<FolderSummary>("scan_folder", { path, onProgress: channelTo(onProgress) });
+}
+
+/** A one-way line for Rust to send progress back while a command runs. */
+function channelTo<T>(onMessage: (message: T) => void): Channel<T> {
+  const channel = new Channel<T>();
+  channel.onmessage = onMessage;
+  return channel;
 }
 
 /** Stops the running scan. */
@@ -43,18 +48,23 @@ export function planOrganize(path: string): Promise<OrganizePlan> {
 }
 
 /** Moves the approved files (their `source` paths from the plan). Logged, so it can be undone. */
-export function organize(root: string, approved: string[]): Promise<RunResult> {
-  return invoke<RunResult>("organize", { root, approved });
+export function organize(root: string, approved: string[], onProgress: (p: Progress) => void): Promise<RunResult> {
+  return invoke<RunResult>("organize", { root, approved, onProgress: channelTo(onProgress) });
 }
 
 /** Puts every file of a run back where it was. */
-export function undoRun(runId: string): Promise<UndoResult> {
-  return invoke<UndoResult>("undo_run", { runId });
+export function undoRun(runId: string, onProgress: (p: Progress) => void): Promise<UndoResult> {
+  return invoke<UndoResult>("undo_run", { runId, onProgress: channelTo(onProgress) });
 }
 
-/** Preview of the duplicate finder: groups of identical files. Changes nothing. */
+/** Preview of the duplicate finder: groups of identical files. Changes nothing. Rejects with kind "cancelled" after `cancelFindDuplicates()`. */
 export function findDuplicates(path: string): Promise<DuplicatePlan> {
   return invoke<DuplicatePlan>("find_duplicates", { path });
+}
+
+/** Stops the running duplicate search. */
+export function cancelFindDuplicates(): Promise<void> {
+  return invoke("cancel_find_duplicates");
 }
 
 /** Sends the approved extra copies to the Recycle Bin. Logged, so it can be undone. */

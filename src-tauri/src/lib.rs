@@ -9,6 +9,7 @@ mod safety;
 use std::sync::Mutex;
 
 use tauri::Manager;
+use tauri::webview::PageLoadEvent;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -28,7 +29,16 @@ pub fn run() {
             });
             Ok(())
         })
+        // The window starts hidden (tauri.conf.json) and shows once the page is drawn,
+        // so there's no white flash first. Also after a failed load: a window with an
+        // error beats no window.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let _ = webview.window().show();
+            }
+        })
         .manage(commands::scan::ScanCancel::default())
+        .manage(commands::duplicates::FindCancel::default())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::scan::scan_folder,
@@ -38,6 +48,7 @@ pub fn run() {
             commands::organize::undo_run,
             commands::organize::list_runs,
             commands::duplicates::find_duplicates,
+            commands::duplicates::cancel_find_duplicates,
             commands::duplicates::trash_duplicates,
             commands::junk::find_junk,
             commands::junk::trash_junk,

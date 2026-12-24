@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- tiddybuddy: the buddy, a folder with eyes putting a file away. Colours from DESIGN.md. -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#2D3CF5"/><rect x="556" y="156" width="244" height="320" rx="48" fill="#D4FF3A" transform="rotate(10 678 316)"/>
+<path d="M168 388a72 72 0 0 1 72-72h176a72 72 0 0 1 56 27l45 57h267a72 72 0 0 1 72 72v284a88 88 0 0 1-88 88H256a88 88 0 0 1-88-88z" fill="#FFF8EC"/>
+<rect x="424" y="484" width="92" height="172" rx="46" fill="#14110F"/><rect x="632" y="484" width="92" height="172" rx="46" fill="#14110F"/></svg>

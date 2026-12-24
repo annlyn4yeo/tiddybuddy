@@ -59,13 +59,16 @@ mod tests {
         fs::File::options().write(true).open(path).unwrap().set_modified(when).unwrap();
     }
 
-    /// Read-only: the planted junk in the fixture Downloads (scripts/make-fixtures.mjs).
+    /// The planted junk in the fixture Downloads (scripts/make-fixtures.mjs).
     #[test]
     fn finds_playground_downloads_junk() {
+        let _guard = lock_playground();
         let downloads = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\test-playground\Downloads");
         if !downloads.exists() {
             return;
         }
+        // Dated "now" when the fixtures were made; keep it fresh, or this fails a day later.
+        age(&downloads.join("big-video.mp4.crdownload"), 0);
         let plan = plan(&downloads).unwrap();
         let found: Vec<&str> = plan.items.iter().map(|i| &i.path[plan.root.len() + 1..]).collect();
         // big-video.mp4.crdownload is dated "now": it could still be downloading.
@@ -104,7 +107,7 @@ mod tests {
         assert!(!root.join("old.tmp").exists() && !root.join("Empty").exists());
         assert!(root.join("new.tmp").exists() && root.join(r"Was empty\new file.txt").exists());
 
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         assert_eq!((undo.restored, undo.failed.len()), (2, 0), "{:?}", undo.failed);
         assert_eq!(fs::read_to_string(root.join("old.tmp")).unwrap(), "leftover");
         assert!(root.join(r"Empty\inside").is_dir());
@@ -142,7 +145,7 @@ mod tests {
         let run = run_trash(&conn, &root, &approved).unwrap();
         let trash_time = t.elapsed();
         let t = Instant::now();
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         let undo_time = t.elapsed();
 
         assert_eq!((approved.len() as u64, run.moved, undo.restored), (200, 200, 200));

@@ -14,3 +14,26 @@ export function formatBytes(bytes: number): string {
 export function formatCount(n: number, singular: string, plural = `${singular}s`): string {
   return `${n.toLocaleString()} ${n === 1 ? singular : plural}`;
 }
+
+/** The last part of a path: `C:\Users\me\Downloads` -> "Downloads". */
+export function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** A path as seen from `root`; unchanged if it isn't inside it. */
+export function relativeTo(root: string, path: string): string {
+  return path.startsWith(`${root}\\`) ? path.slice(root.length + 1) : path;
+}
+
+export function formatDate(date: Date): string {
+  return date.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+}
+
+/** "Today", "Yesterday" or the date. */
+export function formatDay(date: Date, now = new Date()): string {
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const daysAgo = Math.round((dayStart(now) - dayStart(date)) / 86_400_000);
+  if (daysAgo === 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  return formatDate(date);
+}

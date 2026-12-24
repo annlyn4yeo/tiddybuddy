@@ -6,10 +6,11 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use crate::core::organize::{OrganizePlan, plan_by_type};
@@ -41,6 +42,20 @@ pub struct FailedMove {
     pub reason: String,
 }
 
+/// How far a run has got, for the "312 of 1,204" count on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Progress {
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Sends progress to the window. Best effort: if the window is gone, the work still finishes.
+fn report_to(channel: Channel<Progress>) -> impl FnMut(Progress) {
+    move |progress| {
+        let _ = channel.send(progress);
+    }
+}
+
 /// The preview: what "Organize" would do. Changes nothing.
 #[tauri::command]
 pub async fn plan_organize(path: String) -> AppResult<OrganizePlan> {
@@ -49,22 +64,27 @@ pub async fn plan_organize(path: String) -> AppResult<OrganizePlan> {
 
 /// Move the files the user left ticked. `approved` = their source paths.
 #[tauri::command]
-pub async fn organize(app: AppHandle, root: String, approved: Vec<String>) -> AppResult<RunResult> {
+pub async fn organize(
+    app: AppHandle,
+    root: String,
+    approved: Vec<String>,
+    on_progress: Channel<Progress>,
+) -> AppResult<RunResult> {
     blocking(move || {
         let db = app.state::<Db>();
         let conn = db.conn.lock().expect("database mutex poisoned");
-        run_organize(&conn, Path::new(&root), &approved)
+        run_organize(&conn, Path::new(&root), &approved, &mut report_to(on_progress))
     })
     .await
 }
 
 /// Put every file of a run back where it was.
 #[tauri::command]
-pub async fn undo_run(app: AppHandle, run_id: String) -> AppResult<UndoResult> {
+pub async fn undo_run(app: AppHandle, run_id: String, on_progress: Channel<Progress>) -> AppResult<UndoResult> {
     blocking(move || {
         let db = app.state::<Db>();
         let conn = db.conn.lock().expect("database mutex poisoned");
-        run_undo(&conn, &run_id)
+        run_undo(&conn, &run_id, &mut report_to(on_progress))
     })
     .await
 }
@@ -113,11 +133,17 @@ fn plan(root: &Path) -> AppResult<OrganizePlan> {
     Ok(plan_by_type(&root, |folder| policy.check_subfolder(folder, &RealFs).is_ok())?)
 }
 
-fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResult<RunResult> {
+fn run_organize(
+    conn: &Connection,
+    root: &Path,
+    approved: &[String],
+    on_progress: &mut dyn FnMut(Progress),
+) -> AppResult<RunResult> {
     // Trust boundary: the UI only chooses WHICH planned files move. We plan
     // again here, so every destination is one we just worked out ourselves.
-    let approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
-    let moves: Vec<_> = plan(root)?.moves.into_iter().filter(|m| approved.contains(m.source.as_str())).collect();
+    let mut approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
+    // `remove` is true for a ticked file, and leaves behind the ones no longer in the plan.
+    let moves: Vec<_> = plan(root)?.moves.into_iter().filter(|m| approved.remove(m.source.as_str())).collect();
     let policy = SafetyPolicy::for_current_system();
     let run_id = new_run_id();
 
@@ -138,7 +164,17 @@ fn run_organize(conn: &Connection, root: &Path, approved: &[String]) -> AppResul
     }
 
     let ops: Vec<Op> = moves.into_iter().map(|m| Op::Move(m.source, m.dest)).collect();
-    finish_run(conn, &policy, run_id, "tidy", root, &ops)
+    let mut result = finish_run(conn, &policy, run_id, "tidy", root, &ops, on_progress)?;
+    result.failed.extend(changed_since_preview(approved));
+    Ok(result)
+}
+
+/// The report for ticked items a fresh plan no longer lists: they stay where they are.
+fn changed_since_preview(paths: HashSet<&str>) -> Vec<FailedMove> {
+    let mut paths: Vec<&str> = paths.into_iter().collect();
+    paths.sort();
+    let reason = "stays: it changed since the preview, or couldn't be read";
+    paths.into_iter().map(|path| FailedMove { path: path.into(), reason: reason.into() }).collect()
 }
 
 /// Record the run (for History), do its changes through `logged_ops`, and report.
@@ -149,12 +185,13 @@ pub(crate) fn finish_run(
     kind: &str,
     root: &Path,
     ops: &[Op],
+    on_progress: &mut dyn FnMut(Progress),
 ) -> AppResult<RunResult> {
     conn.execute(
         "INSERT INTO runs (run_id, kind, root) VALUES (?1, ?2, ?3)",
         params![run_id, kind, root.display().to_string()],
     )?;
-    let outcomes = logged_ops(conn, policy, &run_id, ops)?;
+    let outcomes = logged_ops(conn, policy, &run_id, ops, on_progress)?;
     // A new folder whose files all failed to move (in use, say) is still empty: don't leave it behind.
     remove_empty_created_folders(conn, policy, &run_id)?;
     let mut result = RunResult { run_id, moved: 0, failed: Vec::new() };
@@ -178,16 +215,12 @@ pub(crate) fn trash_approved(
     approved: &[String],
 ) -> AppResult<RunResult> {
     // Trust boundary: the UI only chooses WHICH planned items go, never adds one.
-    let approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
-    let ops: Vec<Op> = planned.iter().filter(|p| approved.contains(p.as_str())).cloned().map(Op::Trash).collect();
+    let mut approved: HashSet<&str> = approved.iter().map(String::as_str).collect();
+    let ops: Vec<Op> = planned.into_iter().filter(|p| approved.remove(p.as_str())).map(Op::Trash).collect();
     let policy = SafetyPolicy::for_current_system();
-    let mut result = finish_run(conn, &policy, new_run_id(), kind, root, &ops)?;
-    let mut stays: Vec<&str> = approved.into_iter().filter(|path| !planned.contains(*path)).collect();
-    stays.sort();
-    result.failed.extend(stays.into_iter().map(|path| FailedMove {
-        path: path.to_string(),
-        reason: "stays: it changed since the preview, or couldn't be read".into(),
-    }));
+    // No progress: Windows takes the whole batch as one request, so there is nothing to count.
+    let mut result = finish_run(conn, &policy, new_run_id(), kind, root, &ops, &mut |_| {})?;
+    result.failed.extend(changed_since_preview(approved));
     Ok(result)
 }
 
@@ -270,7 +303,11 @@ pub(crate) fn settle_interrupted(conn: &Connection) -> AppResult<Vec<RunSummary>
     Ok(runs(conn)?.into_iter().filter(|run| interrupted.contains(&run.run_id)).collect())
 }
 
-pub(crate) fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult> {
+pub(crate) fn run_undo(
+    conn: &Connection,
+    run_id: &str,
+    on_progress: &mut dyn FnMut(Progress),
+) -> AppResult<UndoResult> {
     let policy = SafetyPolicy::for_current_system();
     // Newest first, so the folder ends up exactly as it was. `pending` too: the
     // ones crash recovery (`settle_interrupted`) couldn't tell may have happened.
@@ -311,7 +348,7 @@ pub(crate) fn run_undo(conn: &Connection, run_id: &str) -> AppResult<UndoResult>
             },
         }
     }
-    let outcomes = logged_ops(conn, &policy, &format!("{run_id}-undo"), &ops)?; // the way back is logged too
+    let outcomes = logged_ops(conn, &policy, &format!("{run_id}-undo"), &ops, on_progress)?; // the way back is logged too
 
     let tx = conn.unchecked_transaction()?;
     for ((id, path), outcome) in op_rows.into_iter().zip(outcomes) {
@@ -408,6 +445,7 @@ pub(crate) fn logged_ops(
     policy: &SafetyPolicy,
     run_id: &str,
     ops: &[Op],
+    on_progress: &mut dyn FnMut(Progress),
 ) -> AppResult<Vec<Result<(), String>>> {
     let fs = CachedFs::default();
     let mut outcomes: Vec<Result<(), String>> = ops.iter().map(|op| op.check(policy, &fs)).collect();
@@ -442,7 +480,14 @@ pub(crate) fn logged_ops(
         let _ = trash::delete_all(&to_trash);
     }
 
+    let mut last_report = Instant::now();
+    on_progress(Progress { done: 0, total: ops.len() });
     for (i, op) in ops.iter().enumerate() {
+        // At most ~10 reports a second: more would only slow the moves down.
+        if last_report.elapsed() >= Duration::from_millis(100) {
+            on_progress(Progress { done: i, total: ops.len() });
+            last_report = Instant::now();
+        }
         if ids[i].is_some() {
             outcomes[i] = match op {
                 // Gone = recycled (the library never deletes for good, and has_recycle_bin
@@ -454,6 +499,8 @@ pub(crate) fn logged_ops(
             };
         }
     }
+
+    on_progress(Progress { done: ops.len(), total: ops.len() });
 
     let tx = conn.unchecked_transaction()?;
     for (id, outcome) in ids.iter().zip(&outcomes) {
@@ -552,12 +599,12 @@ mod tests {
         let conn = memory_db();
         let mut approved: Vec<String> =
             plan(&root).unwrap().moves.into_iter().map(|m| m.source).filter(|s| !s.ends_with("letter.pdf")).collect();
-        approved.push(r"C:\Windows\win.ini".into()); // not in the plan: must be ignored
+        approved.push(r"C:\Windows\win.ini".into()); // not in the plan (like a file gone since the preview): stays, and is reported
 
         // Another program holds these open without sharing, like Word does.
         let open_exclusively = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
         let handles = (open_exclusively(&locked), open_exclusively(&locked_inside));
-        let run = run_organize(&conn, &root, &approved).unwrap();
+        let run = run_organize(&conn, &root, &approved, &mut |_| {}).unwrap();
         drop(handles);
 
         assert_eq!(run.moved, 3);
@@ -567,6 +614,7 @@ mod tests {
             [
                 ("Concert".as_ref(), "in use by another program, or Windows doesn't allow moving it"),
                 ("open.pdf".as_ref(), "in use by another program"),
+                ("win.ini".as_ref(), "stays: it changed since the preview, or couldn't be read"),
             ]
         );
         assert_eq!(fs::read_to_string(root.join(r"Images\2023\04 April\beach.jpg")).unwrap(), "new beach");
@@ -585,7 +633,7 @@ mod tests {
         };
         assert_eq!(runs(&conn).unwrap(), [summary(3, 0)]);
 
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         assert_eq!(undo.restored, 3);
         assert_eq!(runs(&conn).unwrap(), [summary(0, 3)], "one entry: Undo's own moves aren't listed");
         assert!(undo.failed.is_empty());
@@ -600,7 +648,7 @@ mod tests {
             .collect();
         // Plan order: folders "Bali trip", "Concert", then files beach, open, report.
         assert_eq!(statuses, ["undone", "failed", "undone", "failed", "undone"]);
-        assert_eq!(run_undo(&conn, &run.run_id).unwrap().restored, 0, "undoing twice does nothing");
+        assert_eq!(run_undo(&conn, &run.run_id, &mut |_| {}).unwrap().restored, 0, "undoing twice does nothing");
     }
 
     #[test]
@@ -616,7 +664,7 @@ mod tests {
         let conn = memory_db();
         let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
         let handle = fs::OpenOptions::new().read(true).share_mode(0).open(&photo).unwrap(); // "in use"
-        let run = run_organize(&conn, &root, &approved).unwrap();
+        let run = run_organize(&conn, &root, &approved, &mut |_| {}).unwrap();
         drop(handle);
 
         assert_eq!((run.moved, run.failed.len()), (0, 1));
@@ -647,7 +695,7 @@ mod tests {
         let conn = memory_db();
         let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
         assert_eq!(approved.len(), 1);
-        let run = run_organize(&conn, &root, &approved).unwrap();
+        let run = run_organize(&conn, &root, &approved, &mut |_| {}).unwrap();
 
         assert_eq!(run.moved, 0);
         assert_eq!(run.failed[0].reason, safety::BlockReason::AppData.to_string());
@@ -723,7 +771,7 @@ mod tests {
         assert_eq!((status("%old.tmp"), status("%copy.txt"), status("%gone.txt")), ("done".into(), "undone".into(), "pending".into()));
         assert!(settle_interrupted(&conn).unwrap().is_empty(), "nothing left to settle, and gone.txt isn't announced again");
 
-        let undo = run_undo(&conn, "run-crash").unwrap();
+        let undo = run_undo(&conn, "run-crash", &mut |_| {}).unwrap();
         assert_eq!(undo.restored, 1);
         assert_eq!(fs::read_to_string(&report).unwrap(), "report", "the moved file is back");
         assert_eq!(fs::read_to_string(&letter).unwrap(), "letter", "the unmoved file is untouched");
@@ -815,7 +863,7 @@ mod tests {
     fn refuses_blocked_folders() {
         assert!(matches!(plan(Path::new(r"C:\Windows")), Err(AppError::Blocked(_))));
         let conn = memory_db();
-        assert!(matches!(run_organize(&conn, Path::new(r"C:\Windows"), &[]), Err(AppError::Blocked(_))));
+        assert!(matches!(run_organize(&conn, Path::new(r"C:\Windows"), &[], &mut |_| {}), Err(AppError::Blocked(_))));
     }
 
     /// Speed check, not run by default: `npm run bench`.
@@ -837,10 +885,10 @@ mod tests {
         let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
         let plan_time = t.elapsed();
         let t = Instant::now();
-        let run = run_organize(&conn, &root, &approved).unwrap();
+        let run = run_organize(&conn, &root, &approved, &mut |_| {}).unwrap();
         let organize_time = t.elapsed();
         let t = Instant::now();
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         let undo_time = t.elapsed();
 
         assert_eq!(run.moved, 20_000);
@@ -870,10 +918,10 @@ mod tests {
         let approved: Vec<String> = plan(&root).unwrap().moves.into_iter().map(|m| m.source).collect();
         let plan_time = t.elapsed();
         let t = Instant::now();
-        let run = run_organize(&conn, &root, &approved).unwrap();
+        let run = run_organize(&conn, &root, &approved, &mut |_| {}).unwrap();
         let organize_time = t.elapsed();
         let t = Instant::now();
-        let undo = run_undo(&conn, &run.run_id).unwrap();
+        let undo = run_undo(&conn, &run.run_id, &mut |_| {}).unwrap();
         let undo_time = t.elapsed();
 
         assert_eq!(run.moved, 200);

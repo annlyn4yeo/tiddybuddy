@@ -31,6 +31,9 @@ test-playground/
 *.db-shm
 *.db-wal
 
+# Cloudflare's upload tool (wrangler) keeps temporary files here
+.wrangler/
+
 # Env files
 .env
 .env.*

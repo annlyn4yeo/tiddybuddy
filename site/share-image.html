@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- The picture chat apps and social sites show for a link to the page. Not part of the site build:
+     it's drawn here with the hero's cards and fonts, then saved as public/share.png (1200 x 630) with
+
+     msedge -headless -hide-scrollbars -window-size=1200,630 -screenshot=<full path>\site\public\share.png <file URL of this page>
+
+     The text on it is repeated in og:image:alt in index.html: change both together. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tiddybuddy share image</title>
+<style>
+  @font-face { font-family: "Clash Display"; src: url("public/fonts/clash-display-600.woff2") format("woff2"); font-weight: 600; }
+  @font-face { font-family: "Satoshi"; src: url("public/fonts/satoshi-700.woff2") format("woff2"); font-weight: 700; }
+  @font-face { font-family: "JetBrains Mono"; src: url("public/fonts/jetbrains-mono-400-latin.woff2") format("woff2"); font-weight: 400; }
+  * { box-sizing: border-box; margin: 0; }
+  body { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #FFF8EC; color: #14110F; }
+  .brand { position: absolute; left: 64px; top: 48px; display: flex; align-items: center; gap: 16px; font: 600 40px/1 "Clash Display"; letter-spacing: -0.02em; }
+  .brand img { width: 60px; height: 60px; }
+  h1 { position: absolute; left: 60px; top: 146px; font: 600 103px/0.92 "Clash Display"; letter-spacing: -0.04em; word-spacing: 0.06em; white-space: nowrap; }
+  .free { position: absolute; left: 64px; bottom: 56px; font: 700 32px/1.3 "Satoshi"; }
+  .card {
+    position: absolute; width: 214px; height: 154px; padding: 18px 20px 17px; border-radius: 20px;
+    display: flex; flex-direction: column; justify-content: space-between;
+    background: var(--c); transform: rotate(var(--r));
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 20px 32px -20px color-mix(in srgb, var(--c) 70%, #14110F);
+  }
+  .card b { font: 600 46px/1 "Clash Display"; letter-spacing: -0.03em; }
+  .card span { font: 400 16px/1.3 "JetBrains Mono"; }
+</style>
+</head>
+<body>
+  <p class="brand"><img src="public/icon.svg" alt="">tiddybuddy</p>
+  <h1>your downloads folder<br>is a crime scene.</h1>
+  <p class="free">Tidy it in one click.<br>Undo it in one click.</p>
+  <div class="card" style="--c:#D4FF3A; --r:-7deg; left:420px; top:434px"><b>.m4a</b><span>voice memo 14.m4a</span></div>
+  <div class="card" style="--c:#8FB4FF; --r:6deg; left:600px; top:380px"><b>.pdf</b><span>taxes_FINAL_v2.pdf</span></div>
+  <div class="card" style="--c:#FF6A2B; --r:-11deg; left:816px; top:440px"><b>.mp4</b><span>holiday_REAL.mp4</span></div>
+  <div class="card" style="--c:#FF9ECF; --r:13deg; left:954px; top:300px"><b>.jpg</b><span>IMG_2041.jpg</span></div>
+</body>
+</html>

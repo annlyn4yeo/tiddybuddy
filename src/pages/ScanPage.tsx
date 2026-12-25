@@ -75,7 +75,7 @@ export function ScanPage() {
   if (state.status === "idle" || state.status === "error") {
     return (
       <div className="space-y-8">
-        {state.status === "error" && <ScanError error={state.error} />}
+        {state.status === "error" && <ScanError error={state.error} onDismiss={() => setState({ status: "idle" })} />}
         {lastRun && <LastRun run={lastRun} onDismiss={() => setLastRun(null)} />}
         <Start onScan={scan} />
       </div>
@@ -240,13 +240,14 @@ function LastRun({ run, onDismiss }: { run: TidyRun; onDismiss: () => void }) {
   );
 }
 
-function ScanError({ error }: { error: AppError }) {
+function ScanError({ error, onDismiss }: { error: AppError; onDismiss: () => void }) {
   const blocked = error.kind === "blocked";
   return (
     <Notice
       tone={blocked ? "heads-up" : "problem"}
       icon={blocked ? ShieldCheck : undefined}
       title={blocked ? "This folder is protected" : "Couldn't look through this folder"}
+      onDismiss={onDismiss}
     >
       <p>{error.message}</p>
       <p className="text-muted">Pick another folder below.</p>

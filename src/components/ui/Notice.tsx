@@ -1,4 +1,4 @@
-import { CheckCircle, type Icon, Info, WarningCircle } from "@phosphor-icons/react";
+import { CheckCircle, type Icon, Info, WarningCircle, X } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 
 export type Tone = "done" | "heads-up" | "problem" | "plain";
@@ -27,10 +27,12 @@ interface NoticeProps {
   icon?: Icon;
   children?: ReactNode;
   actions?: ReactNode;
+  /** Adds a close button in the corner. */
+  onDismiss?: () => void;
 }
 
 /** Something the user should know, that stays until they deal with it. */
-export function Notice({ tone, title, icon, children, actions }: NoticeProps) {
+export function Notice({ tone, title, icon, children, actions, onDismiss }: NoticeProps) {
   const Glyph = icon ?? tones[tone].icon;
   return (
     <section role="alert" className="appear flex gap-3 rounded-card bg-card p-4">
@@ -42,6 +44,18 @@ export function Notice({ tone, title, icon, children, actions }: NoticeProps) {
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
+      {onDismiss && (
+        // 40px to click, but the negative margin keeps it from making the notice any taller.
+        <button
+          type="button"
+          aria-label="Dismiss"
+          title="Dismiss"
+          onClick={onDismiss}
+          className="-m-2 grid size-10 shrink-0 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-ink"
+        >
+          <X size={20} aria-hidden />
+        </button>
+      )}
     </section>
   );
 }

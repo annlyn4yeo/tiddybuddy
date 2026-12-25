@@ -38,6 +38,8 @@ test-playground/
 # Project notes (CLAUDE.md, PLAN.md, STATUS.md, FEATURES.md, DESIGN.md, ...) stay local, never committed.
 *.md
 DESIGN.md
+# The one exception: the public README at the top of the repo.
+!/README.md
 
 # Fonts whose licence (ITF Free Font License) doesn't allow sharing through a repo.
 # They stay on this computer; see site/public/fonts/SOURCES.txt for where to get them.

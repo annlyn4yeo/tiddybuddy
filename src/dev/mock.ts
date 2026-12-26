@@ -5,6 +5,7 @@
 // Scenarios: add ?scene=... to the address.
 //   big (20,000 files) · empty (nothing to do, no history) · blocked · fail (planning fails)
 //   interrupted (stopped mid-run last time) · slow (every step takes 60 s)
+//   nudge (opened by clicking a "files to tidy" notification)
 
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { DuplicatePlan } from "../types/duplicates";
@@ -14,6 +15,7 @@ import type { FolderSummary } from "../types/scan";
 
 const scene = new URLSearchParams(location.search).get("scene");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, scene === "slow" ? 60_000 : ms));
+let clicked = scene === "nudge" ? "C:\\Users\\sam\\Downloads" : null;
 type Send = { onmessage: (message: unknown) => void };
 
 const root = "C:\\Users\\sam\\Downloads";
@@ -180,6 +182,11 @@ mockIPC(async (cmd, payload) => {
         operationCount: 214,
         interrupted: scene === "interrupted" ? runs.slice(0, 1) : [],
       };
+    case "folder_to_open": {
+      const folder = clicked;
+      clicked = null; // handed out once, like the real one
+      return folder;
+    }
     case "plugin:path|resolve_directory":
       return args.directory === 18 ? "C:\\Users\\sam\\Desktop" : root;
     case "plugin:dialog|open":
@@ -228,4 +235,4 @@ mockIPC(async (cmd, payload) => {
     case "list_runs":
       return runs;
   }
-});
+}, { shouldMockEvents: true });

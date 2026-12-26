@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "tiddybuddy",
+        "create": false,
         "width": 1000,
         "height": 680,
         "minWidth": 640,

@@ -1,5 +1,5 @@
 import { ArrowsClockwise, Broom, Copy, FolderOpen, type Icon, ShieldCheck } from "@phosphor-icons/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DuplicatesPanel } from "../components/DuplicatesPanel";
 import { FolderDetails, FolderSummaryCard, ScanningCard } from "../components/FolderSummaryCard";
 import { JunkPanel } from "../components/JunkPanel";
@@ -8,7 +8,17 @@ import { RunRow } from "../components/RunRow";
 import { Button } from "../components/ui/Button";
 import { Folder } from "../components/ui/Folder";
 import { Notice } from "../components/ui/Notice";
-import { cancelFindDuplicates, cancelScan, desktopDir, downloadDir, pickFolder, scanFolder, toAppError } from "../lib/commands";
+import {
+  cancelFindDuplicates,
+  cancelScan,
+  desktopDir,
+  downloadDir,
+  folderToOpen,
+  onOpenFolder,
+  pickFolder,
+  scanFolder,
+  toAppError,
+} from "../lib/commands";
 import { folderName } from "../lib/format";
 import { typeColor } from "../lib/typeColors";
 import { useTotalRestored, useUndo } from "../lib/undo";
@@ -24,7 +34,8 @@ type ScanState =
 
 const tasks = { tidy: OrganizePanel, duplicates: DuplicatesPanel, junk: JunkPanel };
 
-export function ScanPage() {
+/** `onOpen`: a notification was clicked, so this page should be the one on screen. */
+export function ScanPage({ onOpen }: { onOpen: () => void }) {
   const [state, setState] = useState<ScanState>({ status: "idle" });
   const [task, setTask] = useState<keyof typeof tasks | null>(null);
   const [working, setWorking] = useState(false);
@@ -33,8 +44,8 @@ export function ScanPage() {
   const undoStep = useUndo(lastRun?.runId).state.step;
   const restored = useTotalRestored();
 
-  /** `getPath` resolves to the folder to scan, or null if the user cancelled. */
-  async function scan(getPath: () => Promise<string | null>) {
+  /** `getPath` resolves to the folder to scan, or null if the user cancelled. `next`: what to open after the scan. */
+  async function scan(getPath: () => Promise<string | null>, next: keyof typeof tasks | null = null) {
     let path: string | null;
     try {
       path = await getPath();
@@ -51,6 +62,7 @@ export function ScanPage() {
         setState((s) => (s.status === "scanning" ? { ...s, filesScanned } : s)),
       );
       setState({ status: "done", summary });
+      setTask(next);
     } catch (err) {
       const error = toAppError(err);
       setState(error.kind === "cancelled" ? { status: "idle" } : { status: "error", error });
@@ -72,6 +84,23 @@ export function ScanPage() {
     if (restored > 0 && scannedPath) void refresh(scannedPath); // any Undo, also one pressed in History
   }, [restored]);
 
+  const busy = state.status === "scanning" || working || undoStep === "busy";
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
+
+  // A clicked notification: go straight to that folder's plan. Never interrupts work in progress.
+  useEffect(() => {
+    async function openWaiting() {
+      const folder = await folderToOpen();
+      if (!folder || busyNow.current) return;
+      onOpen();
+      await scan(async () => folder, "tidy");
+    }
+    const open = () => void openWaiting().catch(console.error);
+    open(); // the click may have opened this window
+    return onOpenFolder(open);
+  }, []);
+
   if (state.status === "idle" || state.status === "error") {
     return (
       <div className="space-y-8">
@@ -83,7 +112,6 @@ export function ScanPage() {
   }
 
   const path = state.status === "scanning" ? state.path : state.summary.path;
-  const busy = state.status === "scanning" || working || undoStep === "busy";
   const Task = task && tasks[task];
   const taskProps: TaskProps = {
     folder: path,

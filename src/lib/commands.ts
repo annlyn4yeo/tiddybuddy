@@ -6,6 +6,7 @@
 // Tauri maps them to the snake_case Rust parameter names.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { AppError, AppInfo } from "../types/app";
 import type { DuplicatePlan } from "../types/duplicates";
@@ -89,6 +90,17 @@ export function listRuns(): Promise<RunSummary[]> {
 
 export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
+}
+
+/** The folder a clicked notification was about, or `null`. Each click is handed out once. */
+export function folderToOpen(): Promise<string | null> {
+  return invoke<string | null>("folder_to_open");
+}
+
+/** Calls back when a notification is clicked while the window is open. Returns how to stop. */
+export function onOpenFolder(callback: () => void): () => void {
+  const stop = listen("open-folder", callback);
+  return () => void stop.then((unlisten) => unlisten());
 }
 
 /** `invoke` rejects with whatever Rust returned; normalise it to `AppError`. */

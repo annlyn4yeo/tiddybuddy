@@ -93,7 +93,7 @@ export default function App() {
                 </Notice>
               </div>
             )}
-            <ScanPage />
+            <ScanPage onOpen={() => setPage("tidy")} />
           </PageArea>
           {page === "history" && (
             <PageArea>

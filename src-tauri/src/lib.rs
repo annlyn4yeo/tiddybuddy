@@ -1,5 +1,6 @@
 //! tiddybuddy backend. See CLAUDE.md for the module layout and safety rules.
 
+mod background;
 mod commands;
 mod core;
 mod db;
@@ -14,7 +15,12 @@ use tauri::webview::PageLoadEvent;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First on purpose: a second copy must stop here, before `setup` below. Its crash
+        // recovery would otherwise settle changes the first copy is still making.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| background::second_copy_started(app, args)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::Builder::new().arg(background::BACKGROUND_ARG).build())
         .setup(|app| {
             // %LOCALAPPDATA%\com.tiddybuddy.app\ — per-machine, not synced
             // (file paths in the undo log only make sense on this PC).
@@ -27,6 +33,7 @@ pub fn run() {
                 path: data_dir.join(db::DB_FILE_NAME),
                 interrupted,
             });
+            background::start(app)?; // opens the window (`"create": false` in tauri.conf.json)
             Ok(())
         })
         // The window starts hidden (tauri.conf.json) and shows once the page is drawn,
@@ -37,10 +44,12 @@ pub fn run() {
                 let _ = webview.window().show();
             }
         })
+        .manage(background::Background::default())
         .manage(commands::scan::ScanCancel::default())
         .manage(commands::duplicates::FindCancel::default())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            background::folder_to_open,
             commands::scan::scan_folder,
             commands::scan::cancel_scan,
             commands::organize::plan_organize,
@@ -53,6 +62,7 @@ pub fn run() {
             commands::junk::find_junk,
             commands::junk::trash_junk,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while starting tiddybuddy")
+        .run(background::on_run_event);
 }
